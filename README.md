@@ -3,7 +3,7 @@
 En Home Assistant-app: **chat i huset, og kryptert med andre hus du kobler deg til selv.** Ingen sentral
 tjeneste, ingen konto og ingen åpne porter. Bygd på den åpne standarden [Matrix](https://matrix.org).
 
-Status: 0.1.0, MVP. Testet med tre hus på én PC, hvert med ekte Home Assistant Core. Ikke prøvd på en ekte
+Status: 0.1.1, MVP. Testet med tre hus på én PC, hvert med ekte Home Assistant Core. Ikke prøvd på en ekte
 HA-installasjon ennå.
 
 Bruksanvisningen ligger i [DOCS.md](fleet_assistant_chat/DOCS.md).

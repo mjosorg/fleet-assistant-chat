@@ -27,7 +27,7 @@ from yarl import URL
 
 ROOT = Path(__file__).resolve().parents[2]
 WORK = ROOT / "fleet_assistant_chat/target/houses"
-APP = ROOT / "fleet_assistant_chat/target/debug/fleet-assistant-chat"
+APP = Path(os.environ.get("FAC_APP") or ROOT / "fleet_assistant_chat/target/debug/fleet-assistant-chat")
 SUPERVISOR, INGRESS = 18401, 18400
 HOUSES = {"a": ("Fjorden", 18500), "b": ("Skogen", 18600), "c": ("Brygga", 18700)}
 NAMES = {"kari": "Kari Nordmann", "per": "Per Ødegård", "ola": "Ola", "eva": "Eva"}
@@ -338,9 +338,10 @@ async def check(s: aiohttp.ClientSession, a: House, b: House, c: House) -> None:
     for house in (a, b, c):
         used = []
         for pid in (house.app.pid, *map(int, Path(f"/proc/{house.app.pid}/task/{house.app.pid}/children").read_text().split())):
-            used.append(int(re.search(r"VmRSS:\s+(\d+)", Path(f"/proc/{pid}/status").read_text())[1]) // 1024)
+            status = Path(f"/proc/{pid}/status").read_text()
+            used.append([int(re.search(rf"{k}:\s+(\d+)", status)[1]) // 1024 for k in ("VmRSS", "RssAnon")])
         size = sum(f.stat().st_size for f in house.data.rglob("*") if f.is_file()) // 1_000_000
-        print(f"         {house.name}: {used} MB memory (app and other processes), {size} MB disk")
+        print(f"         {house.name}: {used} MB memory [total, without program code] (app, Matrix server), {size} MB disk")
 
 
 async def attack(s: aiohttp.ClientSession, a: House, b: House, code: str) -> None:

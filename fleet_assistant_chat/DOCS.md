@@ -42,4 +42,4 @@ gang, i 24 timer. Gjenta for hvert hus.
 - **Alle som har appen i menyen**, kan koble til og fra andre hus.
 - Det du har sendt til et annet hus, ligger der også etter at dere har koblet fra.
 - Appen har ingen varsler på telefonen ennå. Du må åpne den for å se nye meldinger.
-- Appen bruker omtrent 220 MB minne.
+- Appen bruker omtrent 170 MB minne (RAM) på en boks med fire kjerner, som en Raspberry Pi. Målt på PC.

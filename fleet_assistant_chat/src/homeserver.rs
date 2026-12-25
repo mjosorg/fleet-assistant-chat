@@ -124,6 +124,9 @@ pub async fn start(app: &Arc<App>) -> Result<(), String> {
     let mut child = Command::new(&c.tuwunel)
         .arg("-c")
         .arg(c.dir.join("tuwunel.toml"))
+        // Its threads share two memory pools instead of having many each. Saves about a quarter of
+        // the memory on a small box, more with many cores.
+        .env("MALLOC_CONF", "narenas:2")
         .stdin(Stdio::null())
         .kill_on_drop(true)
         .spawn()
