@@ -1,0 +1,409 @@
+<!doctype html>
+<html lang="nb">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Fleet Assistant Chat</title>
+<style>
+:root {
+  color-scheme: light dark;
+  --bg: #f4f6f8; --card: #fff; --text: #1c2530; --dim: #5b6875; --line: #dde3e9;
+  --main: #0b6bcb; --main-text: #fff; --mine: #dcebfb; --bad: #b3261e;
+  --warn: #9a5b00; --warn-bg: #fff4e0; --good: #1a7f42;
+}
+@media (prefers-color-scheme: dark) {
+  :root {
+    --bg: #11161c; --card: #1b222b; --text: #e6ebf0; --dim: #9aa7b4; --line: #303a46;
+    --main: #5aa9f5; --main-text: #0b1520; --mine: #1d3a57; --bad: #f28b82;
+    --warn: #f0b45a; --warn-bg: #33270f; --good: #6fcf8f;
+  }
+}
+* { box-sizing: border-box; }
+html, body { height: 100%; }
+body { margin: 0; background: var(--bg); color: var(--text); font: 16px/1.45 system-ui, sans-serif; }
+h1 { font-size: 1.15rem; margin: 0; overflow-wrap: anywhere; }
+h2 { font-size: .95rem; margin: 18px 0 6px; color: var(--dim); }
+h3 { font-size: 1.05rem; margin: 0 0 8px; }
+p { margin: 0 0 10px; }
+.dim { color: var(--dim); font-size: .9rem; }
+#app { display: grid; grid-template-columns: 300px 1fr; height: 100dvh; }
+#side { background: var(--card); border-right: 1px solid var(--line); padding: 14px; overflow-y: auto; }
+#main { display: flex; flex-direction: column; min-width: 0; min-height: 0; }
+button { font: inherit; font-weight: 600; min-height: 44px; padding: 8px 16px; border-radius: 8px; border: 1px solid var(--main); background: var(--main); color: var(--main-text); cursor: pointer; }
+button.quiet { background: none; color: var(--main); }
+button.danger { background: none; color: var(--bad); border-color: var(--bad); }
+button:disabled { opacity: .5; cursor: default; }
+:focus-visible { outline: 3px solid var(--main); outline-offset: 2px; }
+.row { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; }
+.item { display: flex; width: 100%; gap: 8px; align-items: center; justify-content: space-between; background: none; border: 0; color: var(--text); text-align: left; padding: 8px 10px; font-weight: 500; }
+.item:hover, .item[aria-current=true] { background: var(--bg); }
+.item[aria-current=true] { font-weight: 700; }
+.item span:first-child { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.count { background: var(--main); color: var(--main-text); border-radius: 12px; min-width: 24px; padding: 0 7px; text-align: center; font-size: .85rem; font-weight: 700; }
+.box { border: 1px solid var(--line); border-radius: 10px; padding: 12px; margin: 0 0 8px; background: var(--card); }
+.warn { background: var(--warn-bg); color: var(--warn); border-color: transparent; }
+#head { display: flex; gap: 10px; align-items: center; padding: 10px 16px; background: var(--card); border-bottom: 1px solid var(--line); }
+#head > div { flex: 1; min-width: 0; }
+#back { display: none; }
+#log { flex: 1; overflow-y: auto; padding: 14px 16px; }
+.msg { max-width: min(640px, 85%); width: fit-content; background: var(--card); border: 1px solid var(--line); border-radius: 12px; padding: 8px 12px; margin: 0 0 8px; }
+.msg.mine { margin-left: auto; background: var(--mine); }
+.msg .text { white-space: pre-wrap; overflow-wrap: anywhere; }
+.msg .who { font-size: .85rem; font-weight: 700; }
+.msg .time { font-size: .78rem; color: var(--dim); }
+.event { text-align: center; color: var(--dim); font-size: .85rem; margin: 0 0 8px; overflow-wrap: anywhere; }
+#write { display: flex; gap: 8px; padding: 10px 16px; background: var(--card); border-top: 1px solid var(--line); }
+textarea, input[type=text], select { font: inherit; width: 100%; padding: 10px; border-radius: 8px; border: 1px solid var(--line); background: var(--bg); color: var(--text); }
+#write textarea { resize: none; height: 46px; max-height: 160px; }
+textarea.code { font: 13px/1.4 ui-monospace, monospace; min-height: 100px; }
+label.pick { display: block; border: 1px solid var(--line); border-radius: 8px; padding: 10px; margin-bottom: 8px; cursor: pointer; }
+.label { display: block; font-weight: 600; margin: 6px 0 4px; }
+#page { overflow-y: auto; padding: 16px; }
+#page > div { max-width: 640px; margin: 0 auto; }
+#page .box { padding: 16px; margin-bottom: 14px; }
+.link { display: flex; justify-content: space-between; gap: 10px; align-items: center; flex-wrap: wrap; padding: 10px 0; border-top: 1px solid var(--line); }
+dialog { max-width: 520px; width: calc(100% - 24px); max-height: 85dvh; border: 1px solid var(--line); border-radius: 12px; background: var(--card); color: var(--text); padding: 18px; }
+dialog::backdrop { background: rgb(0 0 0 / .5); }
+[hidden] { display: none !important; }
+@media (max-width: 720px) {
+  #app { grid-template-columns: 1fr; }
+  #app.open #side, #app:not(.open) #main { display: none; }
+  #back { display: block; }
+}
+</style>
+</head>
+<body>
+<div id="app">
+  <aside id="side">
+    <div class="row" style="justify-content:space-between"><h1 id="title">Laster …</h1></div>
+    <p class="dim" id="offline" role="status" hidden>Får ikke kontakt. Prøver igjen …</p>
+    <div id="lists" hidden>
+      <div id="address-changed" class="box warn" hidden>Adressen i konfigurasjonen er endret, men chatten bruker fortsatt den første. Den kan ikke byttes.</div>
+      <div id="invites"></div>
+      <h2>Offentlige kanaler</h2><div id="public"></div>
+      <button class="item dim" id="find">Finn flere …</button>
+      <h2>Private kanaler</h2><div id="private"></div>
+      <div class="row" style="margin-top:18px">
+        <button id="new">Ny kanal</button>
+        <button class="quiet" id="houses">Andre hus</button>
+      </div>
+    </div>
+  </aside>
+  <section id="main">
+    <div id="empty" style="margin:auto;padding:20px;text-align:center" class="dim">Velg en kanal, eller lag en ny.</div>
+    <div id="room" hidden style="display:contents">
+      <header id="head">
+        <button class="quiet" id="back" aria-label="Tilbake">←</button>
+        <div><h1 id="room-name"></h1><div class="dim" id="room-info"></div></div>
+        <button class="quiet" id="room-people">Hvem er med</button>
+      </header>
+      <div id="log" tabindex="0" role="log" aria-label="Meldinger"></div>
+      <form id="write">
+        <textarea id="text" maxlength="8000" aria-label="Melding" placeholder="Skriv en melding"></textarea>
+        <button>Send</button>
+      </form>
+    </div>
+    <div id="page" hidden><div id="page-in"></div></div>
+  </section>
+</div>
+<dialog id="dialog"><div id="dialog-in"></div></dialog>
+
+<script>
+"use strict";
+const $ = (id) => document.getElementById(id);
+let state = null, open = null, older = [], shown = "", lastRead = null, view = "empty", drawing = 0;
+
+// All text from other people goes in as text, never as HTML.
+function el(tag, props = {}, ...children) {
+  const e = Object.assign(document.createElement(tag), props);
+  e.append(...children.filter((c) => c != null));
+  return e;
+}
+const button = (text, click, cls = "") => el("button", { type: "button", textContent: text, onclick: click, className: cls });
+
+async function api(method, path, body) {
+  let answer;
+  try {
+    answer = await fetch("api/" + path, {
+      method,
+      headers: { "x-fac": "1", ...(body && { "content-type": "application/json" }) },
+      body: body && JSON.stringify(body),
+    });
+  } catch {
+    throw new Error("Får ikke kontakt med appen.");
+  }
+  const data = await answer.json().catch(() => null);
+  if (!answer.ok || data === null) throw new Error(data?.error || "Appen svarer ikke. Prøv igjen.");
+  return data;
+}
+const roomPath = (id, more = "") => "rooms/" + encodeURIComponent(id) + more;
+
+function ask(...content) {
+  $("dialog-in").replaceChildren(...content);
+  if (!$("dialog").open) $("dialog").showModal();
+}
+const close = () => $("dialog").close();
+const tell = (text) => ask(el("p", { textContent: text }), button("OK", close));
+function confirmed(text, yes, action) {
+  ask(el("p", { textContent: text }),
+    el("div", { className: "row" }, button(yes, () => { close(); action(); }, "danger"), button("Avbryt", close, "quiet")));
+}
+/** Runs something slow from a button: no double clicks, and errors are shown. */
+async function busy(target, work) {
+  const b = target?.closest?.("button");
+  if (b) b.disabled = true;
+  try { await work(); } catch (e) { tell(e.message); } finally { if (b) b.disabled = false; }
+}
+
+function show(what) {
+  view = what;
+  $("empty").hidden = what !== "empty";
+  $("room").hidden = what !== "room";
+  $("room").style.display = what === "room" ? "contents" : "none";
+  $("page").hidden = what !== "page";
+  $("app").classList.toggle("open", what !== "empty");
+}
+
+async function refresh() {
+  state = await api("GET", "state");
+  $("title").textContent = state.name;
+  $("lists").hidden = !state.started;
+  if (!state.started) return drawStart();
+  $("address-changed").hidden = !state.address_changed;
+  const list = (rooms) => rooms.map((r) => {
+    const b = button("", () => openRoom(r.id), "item");
+    b.append(el("span", { textContent: (r.public ? "# " : "🔒 ") + r.name }));
+    if (r.unread && r.id !== open) b.append(el("span", { className: "count", textContent: r.unread, ariaLabel: r.unread + " uleste" }));
+    if (r.id === open) b.setAttribute("aria-current", "true");
+    return b;
+  });
+  const none = (text) => [el("p", { className: "dim", textContent: text })];
+  const pub = state.rooms.filter((r) => r.public), priv = state.rooms.filter((r) => !r.public);
+  $("public").replaceChildren(...(pub.length ? list(pub) : none("Du er ikke med i noen.")));
+  $("private").replaceChildren(...(priv.length ? list(priv) : none("Du er ikke med i noen.")));
+  $("invites").replaceChildren(...state.invites.map((i) => el("div", { className: "box" },
+    el("p", { textContent: `${i.by || "Noen"}${i.house ? " (" + i.house + ")" : ""} inviterer deg til «${i.name}»` }),
+    el("div", { className: "row" },
+      button("Bli med", (e) => busy(e.target, async () => { await api("POST", roomPath(i.id, "/join")); await refresh(); openRoom(i.id); })),
+      button("Nei takk", (e) => busy(e.target, async () => { await api("DELETE", roomPath(i.id)); await refresh(); }), "quiet")))));
+  if (open && !state.rooms.some((r) => r.id === open)) { open = null; show("empty"); }
+  if (open && view === "room") await drawRoom();
+}
+
+const time = (t) => {
+  const d = new Date(t), today = new Date().toDateString() === d.toDateString();
+  return d.toLocaleString("nb-NO", today ? { timeStyle: "short" } : { dateStyle: "medium", timeStyle: "short" });
+};
+function line(m) {
+  const who = m.name + (m.house ? " · " + m.house : "");
+  if (m.kind === "event") return el("div", { className: "event", textContent: `${who} ${m.text}` });
+  if (m.kind === "locked") return el("div", { className: "event", textContent: `🔒 Melding fra ${who} kan ikke leses her. Den ble trolig sendt før du ble med.` });
+  return el("div", { className: "msg" + (m.mine ? " mine" : "") },
+    m.mine ? null : el("div", { className: "who", textContent: who }),
+    el("div", { className: "text", textContent: m.text }),
+    el("div", { className: "time", textContent: time(m.at) }));
+}
+
+async function openRoom(id) {
+  if (open !== id) { older = []; shown = ""; lastRead = null; $("log").replaceChildren(); $("text").value = ""; }
+  open = id;
+  const room = state.rooms.find((r) => r.id === id);
+  $("room-name").textContent = (room?.public ? "# " : "🔒 ") + (room?.name ?? "");
+  $("room-info").textContent = room?.public ? "Offentlig: alle i huset kan bli med" : "Privat og kryptert";
+  show("room");
+  try { await refresh(); } catch (e) { tell(e.message); }
+  if (matchMedia("(min-width: 721px)").matches) $("text").focus();
+}
+
+async function drawRoom() {
+  const id = open, turn = ++drawing;
+  const page = await api("GET", roomPath(id));
+  if (id !== open || turn !== drawing) return;
+  room = page;
+  if (!older.length) next = page.older;
+  const seen = new Set(page.messages.map((m) => m.id));
+  // Messages that slide out of the newest page are kept, so nothing disappears while reading.
+  for (const m of current) if (current.room === id && !seen.has(m.id) && !older.some((o) => o.id === m.id) && m.at <= (page.messages[0]?.at ?? 0)) older.push(m);
+  current = page.messages; current.room = id;
+  drawLog();
+  if (page.last && page.last !== lastRead && document.visibilityState === "visible") {
+    lastRead = page.last;
+    api("POST", roomPath(id, "/read"), { text: page.last }).catch(() => { lastRead = null; });
+  }
+}
+let room = null, current = [], next = null;
+function drawLog(keep) {
+  const seen = new Set(current.map((m) => m.id));
+  const all = older.filter((m) => !seen.has(m.id)).concat(current);
+  const now = JSON.stringify(all) + next;
+  if (now === shown) return;
+  const log = $("log"), first = !shown, height = log.scrollHeight;
+  const low = log.scrollHeight - log.scrollTop - log.clientHeight < 80;
+  shown = now;
+  log.replaceChildren(next ? el("p", { style: "text-align:center" }, button("Vis eldre", showOlder, "quiet")) : "", ...all.map(line));
+  if (!all.some((m) => m.kind === "text")) log.append(el("p", { className: "event", textContent: "Ingen meldinger ennå." }));
+  if (keep) log.scrollTop += log.scrollHeight - height;
+  else if (first || low || all.at(-1)?.mine) log.scrollTop = log.scrollHeight;
+}
+const showOlder = (e) => busy(e.target, async () => {
+  const id = open, page = await api("GET", roomPath(id, "?from=" + encodeURIComponent(next)));
+  if (id !== open) return;
+  older = page.messages.concat(older);
+  next = page.older;
+  drawLog(true);
+});
+
+$("write").onsubmit = (e) => {
+  e.preventDefault();
+  const text = $("text").value, id = open;
+  if (!text.trim()) return;
+  busy(e.submitter ?? $("write").querySelector("button"), async () => {
+    await api("POST", roomPath(id), { text });
+    if (id === open && $("text").value === text) $("text").value = "";
+    await drawRoom();
+  });
+};
+$("text").onkeydown = (e) => {
+  if (e.key === "Enter" && !e.shiftKey && !e.isComposing && matchMedia("(hover: hover)").matches) {
+    e.preventDefault();
+    if (!$("write").querySelector("button").disabled) $("write").requestSubmit();
+  }
+};
+$("back").onclick = () => { open = null; show("empty"); refresh().catch(() => {}); };
+
+$("new").onclick = () => {
+  const name = el("input", { type: "text", maxLength: 60, id: "new-name" });
+  const pick = (value, title, text, checked) => el("label", { className: "pick" },
+    el("input", { type: "radio", name: "kind", value, checked }), " ", el("strong", { textContent: title }),
+    el("div", { className: "dim", textContent: text }));
+  const form = el("form", {},
+    el("h3", { textContent: "Ny kanal" }),
+    el("label", { className: "label", htmlFor: "new-name", textContent: "Navn" }), name, el("p"),
+    pick("private", "🔒 Privat", "Bare de du inviterer, også fra andre hus. Meldingene er kryptert.", true),
+    pick("public", "# Offentlig", "Alle i huset kan finne kanalen, bli med og lese det som er skrevet.", false),
+    el("div", { className: "row" }, el("button", { textContent: "Lag kanalen" }), button("Avbryt", close, "quiet")));
+  form.onsubmit = (e) => {
+    e.preventDefault();
+    busy(e.submitter, async () => {
+      const made = await api("POST", "rooms", { name: name.value, public: form.elements.kind.value === "public" });
+      close(); await refresh(); await openRoom(made.id);
+    });
+  };
+  ask(form);
+  name.focus();
+};
+
+$("find").onclick = (e) => busy(e.target, async () => {
+  const rooms = await api("GET", "public");
+  ask(el("h3", { textContent: "Offentlige kanaler i huset" }),
+    ...(rooms.length ? rooms.map((r) => el("div", { className: "link" },
+      el("div", {}, el("strong", { textContent: "# " + r.name }), el("div", { className: "dim", textContent: r.members === 1 ? "1 er med" : r.members + " er med" })),
+      button("Bli med", (ev) => busy(ev.target, async () => { await api("POST", roomPath(r.id, "/join")); close(); await refresh(); await openRoom(r.id); }))))
+      : [el("p", { textContent: "Det er ingen flere." })]),
+    button("Lukk", close, "quiet"));
+});
+
+$("room-people").onclick = (e) => busy(e.target, async () => {
+  const id = open, isPublic = state.rooms.find((r) => r.id === id)?.public;
+  const members = room.members;
+  const label = (p) => p.name + (p.house ? " · " + p.house : "");
+  const invite = el("div", {}, el("p", { className: "dim", textContent: "Henter hvem du kan invitere …" }));
+  ask(el("h3", { textContent: "Hvem er med" }),
+    ...members.map((m) => el("div", { className: "link", title: m.id }, el("span", { textContent: label(m) + (m.id === state.me ? " (deg)" : "") }), m.invited ? el("span", { className: "dim", textContent: "Invitert" }) : null)),
+    el("h3", { textContent: "Inviter", style: "margin-top:16px" }), invite,
+    el("div", { className: "row", style: "margin-top:16px" }, button("Lukk", close, "quiet"),
+      button("Forlat kanalen", () => confirmed(isPublic ? "Forlate kanalen? Du kan bli med igjen senere." : "Forlate kanalen? Du må inviteres på nytt for å komme inn igjen.", "Forlat", () => busy(null, async () => {
+        await api("DELETE", roomPath(id)); open = null; show("empty"); await refresh();
+      })), "danger")));
+  const all = await api("GET", "people");
+  const missing = state.links.filter((l) => !all.online.includes(l.server));
+  const can = all.people.filter((p) => (!isPublic || !p.house) && !members.some((m) => m.id === p.id));
+  invite.replaceChildren(
+    ...can.map((p) => el("div", { className: "link", title: p.id }, el("span", { textContent: label(p) }),
+      button("Inviter", (ev) => busy(ev.target, async () => {
+        await api("POST", roomPath(id, "/invite"), { text: p.id }); ev.target.replaceWith(el("span", { className: "dim", textContent: "Invitert" }));
+      }), "quiet"))),
+    can.length ? "" : el("p", { className: "dim", textContent: "Ingen flere å invitere. Folk dukker opp her når de har åpnet appen én gang." }),
+    isPublic || !missing.length ? "" : el("p", { className: "dim", textContent: "Svarer ikke nå: " + missing.map((l) => l.name).join(", ") }));
+});
+
+function drawHouses(online) {
+  const input = el("textarea", { className: "code", id: "code-in", spellcheck: false, autocomplete: "off" });
+  const output = el("div");
+  $("page-in").replaceChildren(
+    el("div", { className: "row", style: "margin-bottom:12px" }, button("←", () => { open ? show("room") : show("empty"); }, "quiet"), el("h1", { textContent: "Andre hus" })),
+    el("section", { className: "box" }, el("h3", { textContent: "Koblet til" }),
+      ...(state.links.length ? state.links.map((l) => el("div", { className: "link" },
+        el("div", {}, el("strong", { textContent: l.name }), el("div", { className: "dim", textContent: l.address + (online ? (online.includes(l.server) ? " · svarer" : " · svarer ikke nå") : "") })),
+        button("Koble fra", () => confirmed(`Koble fra ${l.name}? Kanaler dere har sammen, slutter å virke mellom husene.`, "Koble fra", () => busy(null, async () => {
+          await api("DELETE", "links/" + encodeURIComponent(l.server)); await refresh(); drawHouses();
+        })), "danger")))
+        : [el("p", { className: "dim", textContent: "Ingen ennå." })])),
+    el("section", { className: "box" }, el("h3", { textContent: "Legg til et hus" }),
+      el("p", { textContent: "Én av dere lager en kode, og den andre limer den inn. Det holder å gjøre det én gang." }),
+      button("Lag koblingskode", (e) => busy(e.target, async () => {
+        const made = await api("POST", "code");
+        const text = el("textarea", { className: "code", readOnly: true, value: made.code, ariaLabel: "Koblingskode" });
+        output.replaceChildren(el("p", { className: "dim", style: "margin-top:12px", textContent: "Send koden til den andre. Den virker én gang, i 24 timer. Den som har koden, kan koble seg til huset ditt." }), text,
+          el("div", { className: "row" }, button("Kopier", async (ev) => { text.select(); try { await navigator.clipboard.writeText(text.value); } catch { document.execCommand("copy"); } ev.target.textContent = "Kopiert"; }, "quiet"),
+            button("Trekk tilbake", (ev) => busy(ev.target, async () => { await api("DELETE", "code"); output.replaceChildren(); }), "danger")));
+      })), output,
+      el("label", { className: "label", htmlFor: "code-in", style: "margin-top:16px", textContent: "Har du fått en kode?" }), input,
+      button("Koble til", (e) => busy(e.target, async () => {
+        const made = await api("POST", "links", { text: input.value }); await refresh(); drawHouses(); tell(`Koblet til ${made.name}. Nå kan dere invitere hverandre til private kanaler.`);
+      }))),
+    el("section", { className: "box" }, el("h3", { textContent: "Greit å vite" }),
+      el("p", { textContent: "Alle husene i en kanal må være koblet til hverandre. Hus du er koblet til, ser navnene på dem som bruker chatten her." }),
+      el("p", { textContent: "Alle i huset som har appen i menyen, kan koble til og fra." }),
+      el("p", { textContent: "Meldingene er ikke med i Home Assistant-backupen. Ryker boksen, eller avinstalleres appen, er de borte." })));
+}
+$("houses").onclick = () => {
+  drawHouses(); show("page");
+  api("GET", "people").then((all) => { if (view === "page" && !$("code-in").value && !document.querySelector("#page textarea[readonly]")) drawHouses(all.online); }).catch(() => {});
+};
+
+function drawStart() {
+  const result = el("p", { className: "dim", role: "status" });
+  const start = button("Start chatten", () => confirmed(`Adressen ${state.address} blir en del av alle brukernavnene og kan aldri byttes. Er den riktig?`, "Ja, start", () => busy(start, async () => {
+    result.textContent = "Starter …"; await api("POST", "start"); show("empty"); await refresh(); loop();
+  })));
+  $("page-in").replaceChildren(el("section", { className: "box" }, el("h3", { textContent: "Kom i gang" }),
+    ...(state.address
+      ? [el("p", {}, "Chatten får adressen ", el("strong", { textContent: state.address }), "."),
+         el("p", { textContent: "Dette må være adressen du bruker til Home Assistant utenfra. Den kan ikke endres senere." }), result, start]
+      : [el("p", { textContent: state.problem || "Sett «Ekstern adresse» i appens konfigurasjon, og start appen på nytt." })])));
+  show("page");
+  if (state.address) {
+    result.textContent = "Sjekker om adressen virker …";
+    api("GET", "check").then((c) => {
+      result.textContent = c.problem
+        ? `Andre når ikke boksen ennå: ${c.problem} Du kan starte og chatte i huset likevel, men adressen må være riktig.`
+        : "✓ Adressen virker.";
+    }).catch((e) => { result.textContent = e.message; });
+  }
+}
+
+let looping = false;
+async function loop() {
+  if (looping) return;
+  looping = true;
+  for (;;) {
+    try {
+      if (!state) await refresh();
+      if (!state.started) break;
+      const news = await api("GET", "wait?version=" + state.version);
+      if (news.changed) await refresh();
+      $("offline").hidden = true;
+    } catch {
+      $("offline").hidden = false;
+      await new Promise((r) => setTimeout(r, 3000));
+      await refresh().catch(() => {});
+    }
+  }
+  looping = false;
+}
+document.addEventListener("visibilitychange", () => { if (document.visibilityState === "visible" && state?.started) refresh().catch(() => {}); });
+loop();
+</script>
+</body>
+</html>

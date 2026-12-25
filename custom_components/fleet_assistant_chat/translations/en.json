@@ -1,0 +1,15 @@
+{
+  "config": {
+    "step": {
+      "user": {
+        "title": "Fleet Assistant Chat",
+        "description": "Houses you have connected with can then reach the chat on Home Assistant's own address. No port is opened, and the app itself checks who gets in."
+      }
+    },
+    "abort": {
+      "app_missing": "Install the Fleet Assistant Chat app first.",
+      "cannot_connect": "Could not reach the Supervisor. Try again.",
+      "single_instance_allowed": "The integration is already set up."
+    }
+  }
+}

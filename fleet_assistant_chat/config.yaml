@@ -1,0 +1,36 @@
+name: Fleet Assistant Chat
+version: "0.1.0"
+slug: fleet_assistant_chat
+description: Chat i huset, og kryptert med andre hus du kobler deg til.
+url: https://github.com/mjosorg/fleet-assistant-chat
+# Built by GitHub. Building it on the box would take hours.
+image: ghcr.io/mjosorg/fleet-assistant-chat-{arch}
+arch:
+  - aarch64
+  - amd64
+init: false
+startup: application
+boot: auto
+# Time for the Matrix server to close its database.
+timeout: 20
+# The page. Home Assistant logs the user in and tells the app who it is.
+ingress: true
+ingress_port: 8099
+panel_icon: mdi:chat
+panel_title: Chat
+panel_admin: false
+# For connected houses. Not published on the box: it is only reached from inside, by the integration.
+ports:
+  8326/tcp: null
+# No access to Home Assistant, the Supervisor or shared folders: the app does not need it.
+hassio_api: false
+homeassistant_api: false
+# Nothing is in the backup: it would hold both the messages and the keys to them (see DOCS).
+backup_exclude:
+  - "*"
+options:
+  navn: Hjemme
+  ekstern_adresse: ""
+schema:
+  navn: str
+  ekstern_adresse: str?

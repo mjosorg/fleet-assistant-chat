@@ -1,0 +1,15 @@
+{
+  "config": {
+    "step": {
+      "user": {
+        "title": "Fleet Assistant Chat",
+        "description": "Hus du har koblet deg til, kan da nå chatten på Home Assistants egen adresse. Ingen port åpnes, og appen kontrollerer selv hvem som slipper inn."
+      }
+    },
+    "abort": {
+      "app_missing": "Installer appen Fleet Assistant Chat først.",
+      "cannot_connect": "Fikk ikke kontakt med Supervisor. Prøv igjen.",
+      "single_instance_allowed": "Integrasjonen er allerede lagt inn."
+    }
+  }
+}

@@ -1,0 +1,15 @@
+{
+  "domain": "fleet_assistant_chat",
+  "name": "Fleet Assistant Chat",
+  "codeowners": [],
+  "after_dependencies": ["hassio"],
+  "config_flow": true,
+  "dependencies": ["http"],
+  "documentation": "https://github.com/mjosorg/fleet-assistant-chat",
+  "integration_type": "service",
+  "iot_class": "local_polling",
+  "issue_tracker": "https://github.com/mjosorg/fleet-assistant-chat/issues",
+  "requirements": [],
+  "single_config_entry": true,
+  "version": "0.1.0"
+}

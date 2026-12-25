@@ -1,0 +1,45 @@
+# Fleet Assistant Chat
+
+Chat med dem du bor med, og med andre hus du velger å koble deg til. Meldingene ligger hos dere, ikke hos
+en sentral tjeneste.
+
+## Kom i gang
+1. Sett **Navn på huset** og **Ekstern adresse** i appens konfigurasjon. Adressen er den du bruker til Home
+   Assistant utenfra, for eksempel `https://hjemme.eksempel.no`. Ingen porter skal åpnes.
+2. Legg inn integrasjonen, som slipper andre hus fram til appen: kopier mappen
+   `custom_components/fleet_assistant_chat` fra repoet til `/config/custom_components/`, start Home Assistant
+   på nytt, og velg **Innstillinger → Enheter og tjenester → Legg til integrasjon → Fleet Assistant Chat**.
+3. Start appen og åpne **Chat** i menyen. Siden sier fra om adressen virker. Velg **Start chatten**.
+
+**Adressen kan ikke byttes etterpå.** Den er en del av alle brukernavnene.
+
+Skal dere bare chatte i huset, kan du hoppe over punkt 2.
+
+## Kanaler
+| | Hvem ser den | Lagring |
+|---|---|---|
+| **# Offentlig** | Alle i huset kan finne den, bli med og lese det som er skrevet | Bare på denne boksen, ikke kryptert der |
+| **🔒 Privat** | Bare de som er invitert, også fra andre hus | Kryptert, på boksen til hvert hus som er med |
+
+Den som blir med i en privat kanal, kan ikke lese det som ble skrevet før.
+
+## Koble til et annet hus
+Velg **Andre hus → Lag koblingskode** og send koden til den andre, som limer den inn hos seg. Koden virker én
+gang, i 24 timer. Gjenta for hvert hus.
+
+- Begge husene må ha integrasjonen og kunne nås utenfra.
+- **Alle husene i en kanal må være koblet til hverandre.** Appen sier fra når noen mangler.
+- Folk kan inviteres når de har åpnet appen én gang.
+- Er et hus uten nett, kommer meldingene fram når det er tilbake. Det kan ta noen minutter.
+
+## Dette bør du vite
+- **Ingenting er med i Home Assistant-backupen.** Ryker boksen, eller avinstalleres appen, er meldinger, nøkler
+  og koblinger borte. Etter en gjenoppretting må chatten startes og husene kobles sammen på nytt.
+- **Nøklene ligger på boksen.** En som har full administratortilgang til selve boksen, kan lese meldingene.
+- **Kanalnavn, hvem som er med og når det skrives, er ikke kryptert** mellom husene. Går Home Assistant-adressen
+  din gjennom en mellomtjener, kan den som driver den, se dette, men ikke innholdet i private kanaler.
+- Hus du er koblet til, ser navnene på dem som bruker chatten hos deg.
+- **Alle som har appen i menyen**, kan koble til og fra andre hus.
+- Det du har sendt til et annet hus, ligger der også etter at dere har koblet fra.
+- Appen har ingen varsler på telefonen ennå. Du må åpne den for å se nye meldinger.
+- Appen bruker omtrent 220 MB minne.

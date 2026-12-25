@@ -1,0 +1,155 @@
+//! Runs the Matrix server (Tuwunel) as a child process. It only listens inside the app.
+use crate::{App, store::Store};
+use std::{process::Stdio, sync::Arc, time::Duration};
+use tokio::{process::Command, sync::watch};
+
+#[derive(Default)]
+pub struct Homeserver {
+    pid: std::sync::Mutex<Option<i32>>,
+    ended: watch::Sender<Option<String>>,
+}
+
+impl Homeserver {
+    fn signal(&self, signal: i32) {
+        // The lock is held while the process is known to be ours: `pid` is cleared when it ends.
+        if let Some(pid) = *self.pid.lock().unwrap_or_else(|e| e.into_inner()) {
+            // SAFETY: a plain system call without pointers.
+            unsafe { libc::kill(pid, signal) };
+        }
+    }
+
+    pub async fn died(&self) -> String {
+        let mut ended = self.ended.subscribe();
+        let why = ended.wait_for(Option::is_some).await;
+        why.ok().and_then(|w| w.clone()).unwrap_or_default()
+    }
+
+    pub async fn stop(&self) {
+        if self.pid.lock().unwrap_or_else(|e| e.into_inner()).is_none() {
+            return;
+        }
+        self.signal(libc::SIGTERM);
+        let _ = tokio::time::timeout(Duration::from_secs(15), self.died()).await;
+    }
+}
+
+fn quote(text: &str) -> String {
+    serde_json::to_string(text).expect("text")
+}
+
+/// Only connected servers get through. An empty list would mean everyone, so there is always at
+/// least a pattern that fits nobody.
+fn allowed(store: &Store) -> String {
+    let mut patterns = vec![quote("^$")];
+    for server in store.lock().links.keys() {
+        let (host, port) = server.split_once(':').unwrap_or((server, "443"));
+        // The server compares the name both with and without the port.
+        patterns.push(quote(&format!("^{}(:{port})?$", host.replace('.', "\\."))));
+    }
+    patterns.join(", ")
+}
+
+fn write_config(store: &Store) -> std::io::Result<()> {
+    let c = &store.config;
+    // One line each: a lock lasts until the end of its statement, and `format!` is one statement.
+    let server = store.server();
+    let login_key = store.lock().login_key.clone();
+    let allowed = allowed(store);
+    let text = format!(
+        r#"# Written by the app at every start and when a connection changes.
+[global]
+server_name = {server}
+database_path = {database}
+[global.http.listen]
+address = ["127.0.0.1"]
+port = {port}
+[global.registration]
+enable = false
+grant_admin_to_first_user = false
+[global.authentication.login]
+with_password = false
+[global.jwt]
+enable = true
+key = {key}
+require_exp = true
+[global.rate_limiting.login.address]
+per_second = 10
+burst_count = 100
+[global.rate_limiting.login.account]
+per_second = 1
+burst_count = 20
+[global.profile]
+displayname_suffix = ""
+[global.presence]
+allow_local = false
+allow_incoming = false
+allow_outgoing = false
+[global.federation]
+allowed_remote_server_names_experimental = [{allowed}]
+[global.federation.keys]
+trusted_servers = []
+[global.sending]
+retry_backoff_limit = 300
+[global.rooms.redaction]
+save_unredacted_events = false
+[global.rocksdb]
+cache_capacity_mb = 32
+write_buffer_capacity_mb = 16
+[global.logging]
+filter = "error"
+colors = false
+journald = false
+"#,
+        server = quote(&server),
+        database = quote(&c.dir.join("matrix").to_string_lossy()),
+        port = c.matrix_port,
+        key = quote(&login_key),
+    );
+    crate::store::write(&c.dir.join("tuwunel.toml"), text.as_bytes())
+}
+
+/// Lets a new connection in, or an old one out, without a restart.
+pub fn reload(app: &App) {
+    if let Err(e) = write_config(&app.store) {
+        eprintln!("ERROR: tuwunel.toml: {e}");
+        return;
+    }
+    app.homeserver.signal(libc::SIGUSR1);
+}
+
+pub async fn start(app: &Arc<App>) -> Result<(), String> {
+    let c = &app.store.config;
+    std::fs::create_dir_all(c.dir.join("matrix")).map_err(|e| e.to_string())?;
+    write_config(&app.store).map_err(|e| format!("tuwunel.toml: {e}"))?;
+    let mut child = Command::new(&c.tuwunel)
+        .arg("-c")
+        .arg(c.dir.join("tuwunel.toml"))
+        .stdin(Stdio::null())
+        .kill_on_drop(true)
+        .spawn()
+        .map_err(|e| format!("{}: {e}", c.tuwunel.display()))?;
+    let pid = child.id().map(|id| id as i32);
+    *app.homeserver.pid.lock().unwrap_or_else(|e| e.into_inner()) = pid;
+    let own = app.clone();
+    tokio::spawn(async move {
+        let why = child.wait().await;
+        *own.homeserver.pid.lock().unwrap_or_else(|e| e.into_inner()) = None;
+        let why = why.map_or_else(|e| e.to_string(), |s| s.to_string());
+        own.homeserver.ended.send_replace(Some(why));
+    });
+    let url = format!("{}/_matrix/client/versions", url(app));
+    for _ in 0..300 {
+        if app.net.http.get(&url).send().await.is_ok() {
+            return Ok(());
+        }
+        if app.homeserver.ended.borrow().is_some() {
+            return Err("the Matrix server did not start".into());
+        }
+        tokio::time::sleep(Duration::from_millis(200)).await;
+    }
+    Err("the Matrix server does not answer".into())
+}
+
+pub fn url(app: &App) -> String {
+    format!("http://127.0.0.1:{}", app.store.config.matrix_port)
+}

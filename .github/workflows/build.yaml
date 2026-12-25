@@ -1,0 +1,102 @@
+name: Build
+on:
+  push:
+    branches: [main]
+  pull_request:
+permissions:
+  contents: read
+defaults:
+  run:
+    working-directory: fleet_assistant_chat
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/setup-python@v6
+        with: { python-version: "3.14" }
+      - run: rustup toolchain install 1.100 --profile minimal -c clippy -c rustfmt && rustup default 1.100
+      - run: cargo fmt --check
+      - run: cargo clippy --locked --all-targets -- -D warnings
+      - run: cargo test --locked
+      - run: cargo build --locked
+      - run: python -m venv ~/ha && ~/ha/bin/pip install -q homeassistant==2026.12.3 aiohasupervisor==0.11.0
+      - name: The Matrix server, as in the Dockerfile
+        run: |
+          curl -fsSL -o t.zst https://github.com/matrix-construct/tuwunel/releases/download/v2.1.1/v2.1.1-release-default-x86_64-v1-linux-gnu-tuwunel.zst
+          echo "0e8ae951cd07d2badca4a09d5cd93149b6058aafdec3ae34cbb612ca31bd0ce5  t.zst" | sha256sum -c
+          zstd -dq t.zst -o ~/tuwunel && chmod +x ~/tuwunel
+      - run: FAC_TUWUNEL=~/tuwunel ~/ha/bin/python dev/houses.py || { tail -n 40 target/houses/*.log; exit 1; }
+  audit:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v5
+      - run: cargo install cargo-audit --locked && cargo audit
+  image:
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { arch: amd64, runner: ubuntu-latest }
+          - { arch: aarch64, runner: ubuntu-24.04-arm }
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 60
+    permissions:
+      contents: read
+      packages: write
+    steps:
+      - uses: actions/checkout@v5
+      - name: Build
+        run: |
+          version=$(sed -n 's/^version: "\(.*\)"$/\1/p' config.yaml)
+          docker build -t app --label io.hass.type=app --label io.hass.version="$version" \
+            --label io.hass.arch=${{ matrix.arch }} \
+            --label org.opencontainers.image.source=https://github.com/${{ github.repository }} .
+      - name: The image starts, answers and stops
+        run: |
+          mkdir data && echo '{"navn":"Test","ekstern_adresse":"https://test.example.org"}' > data/options.json
+          # As after "Start chatten", so that the Matrix server starts too.
+          echo '{"server":"test.example.org:443","login_key":"only-for-this-test","users":{},"links":{},"code":null}' > data/state.json
+          docker run -d --name app -v "$PWD/data:/data" -p 8099:8099 -p 8326:8326 app
+          sleep 8
+          docker logs app
+          # Not from the Supervisor's address, so the page must refuse.
+          test "$(curl -s -o /dev/null -w '%{http_code}' http://localhost:8099/)" = 403
+          test "$(curl -s -o /dev/null -w '%{http_code}' http://localhost:8326/peer/hello)" = 200
+          curl -s http://localhost:8326/_matrix/key/v2/server | grep -q '"server_name":"test.example.org:443"'
+          test "$(curl -s -o /dev/null -w '%{http_code}' http://localhost:8326/_matrix/federation/v1/version)" = 503
+          time docker stop -t 20 app
+          test "$(docker inspect -f '{{.State.ExitCode}}' app)" = 0
+          docker image ls app
+      - name: Keep it for the release step
+        if: github.event_name == 'push'
+        run: |
+          image=ghcr.io/${{ github.repository }}-${{ matrix.arch }}
+          echo "${{ github.token }}" | docker login ghcr.io -u ${{ github.actor }} --password-stdin
+          docker tag app "$image:build-${{ github.sha }}"
+          docker push "$image:build-${{ github.sha }}"
+  # Boxes fetch the image with the version in config.yaml. Only when everything has passed, and
+  # never twice: a new release needs a new version.
+  release:
+    if: github.event_name == 'push'
+    needs: [test, audit, image]
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      contents: read
+      packages: write
+    steps:
+      - uses: actions/checkout@v5
+      - run: |
+          version=$(sed -n 's/^version: "\(.*\)"$/\1/p' config.yaml)
+          echo "${{ github.token }}" | docker login ghcr.io -u ${{ github.actor }} --password-stdin
+          for arch in amd64 aarch64; do
+            image=ghcr.io/${{ github.repository }}-$arch
+            if docker manifest inspect "$image:$version" > /dev/null 2>&1; then
+              echo "$arch $version is already released"
+            else
+              docker buildx imagetools create -t "$image:$version" "$image:build-${{ github.sha }}"
+            fi
+          done
