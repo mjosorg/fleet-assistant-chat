@@ -182,6 +182,18 @@ impl Store {
             .map_err(|e| crate::Fail::inside("lagring", e))
     }
 
+    /// What the page calls a house, from its server name.
+    pub fn house(&self, server: &str) -> String {
+        let state = self.lock();
+        if state.server.as_deref() == Some(server) {
+            return self.config.name.clone();
+        }
+        state.links.get(server).map_or_else(
+            || server.trim_end_matches(":443").to_string(),
+            |l| l.name.clone(),
+        )
+    }
+
     /// Our own server name. Only called when the chat is started.
     pub fn server(&self) -> String {
         self.lock().server.clone().unwrap_or_default()

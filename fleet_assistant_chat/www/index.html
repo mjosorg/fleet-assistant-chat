@@ -81,7 +81,7 @@ dialog::backdrop { background: rgb(0 0 0 / .5); }
       <div id="address-changed" class="box warn" hidden>Adressen i konfigurasjonen er endret, men chatten bruker fortsatt den første. Den kan ikke byttes.</div>
       <div id="invites"></div>
       <h2>Offentlige kanaler</h2><div id="public"></div>
-      <button class="item dim" id="find">Finn flere …</button>
+      <button class="item dim" id="find">Finn kanaler …</button>
       <h2>Private kanaler</h2><div id="private"></div>
       <div class="row" style="margin-top:18px">
         <button id="new">Ny kanal</button>
@@ -136,6 +136,7 @@ async function api(method, path, body) {
   if (!answer.ok || data === null) throw new Error(data?.error || "Appen svarer ikke. Prøv igjen.");
   return data;
 }
+const roomName = (r) => (r.public ? "# " : "🔒 ") + r.name + (r.public && r.house ? " · " + r.house : "");
 const roomPath = (id, more = "") => "rooms/" + encodeURIComponent(id) + more;
 
 function ask(...content) {
@@ -172,7 +173,7 @@ async function refresh() {
   $("address-changed").hidden = !state.address_changed;
   const list = (rooms) => rooms.map((r) => {
     const b = button("", () => openRoom(r.id), "item");
-    b.append(el("span", { textContent: (r.public ? "# " : "🔒 ") + r.name }));
+    b.append(el("span", { textContent: roomName(r) }));
     if (r.unread && r.id !== open) b.append(el("span", { className: "count", textContent: r.unread, ariaLabel: r.unread + " uleste" }));
     if (r.id === open) b.setAttribute("aria-current", "true");
     return b;
@@ -184,7 +185,7 @@ async function refresh() {
   $("invites").replaceChildren(...state.invites.map((i) => el("div", { className: "box" },
     el("p", { textContent: `${i.by || "Noen"}${i.house ? " (" + i.house + ")" : ""} inviterer deg til «${i.name}»` }),
     el("div", { className: "row" },
-      button("Bli med", (e) => busy(e.target, async () => { await api("POST", roomPath(i.id, "/join")); await refresh(); openRoom(i.id); })),
+      button("Bli med", (e) => busy(e.target, async () => { await api("POST", roomPath(i.id, "/join"), { text: "" }); await refresh(); openRoom(i.id); })),
       button("Nei takk", (e) => busy(e.target, async () => { await api("DELETE", roomPath(i.id)); await refresh(); }), "quiet")))));
   if (open && !state.rooms.some((r) => r.id === open)) { open = null; show("empty"); }
   if (open && view === "room") await drawRoom();
@@ -208,8 +209,8 @@ async function openRoom(id) {
   if (open !== id) { older = []; shown = ""; lastRead = null; $("log").replaceChildren(); $("text").value = ""; }
   open = id;
   const room = state.rooms.find((r) => r.id === id);
-  $("room-name").textContent = (room?.public ? "# " : "🔒 ") + (room?.name ?? "");
-  $("room-info").textContent = room?.public ? "Offentlig: alle i huset kan bli med" : "Privat og kryptert";
+  $("room-name").textContent = room ? roomName(room) : "";
+  $("room-info").textContent = !room?.public ? "Privat og kryptert" : room.home ? "Bare dette huset" : "Offentlig for husene som er koblet sammen. Kryptert";
   show("room");
   try { await refresh(); } catch (e) { tell(e.message); }
   if (matchMedia("(min-width: 721px)").matches) $("text").focus();
@@ -279,8 +280,8 @@ $("new").onclick = () => {
   const form = el("form", {},
     el("h3", { textContent: "Ny kanal" }),
     el("label", { className: "label", htmlFor: "new-name", textContent: "Navn" }), name, el("p"),
-    pick("private", "🔒 Privat", "Bare de du inviterer, også fra andre hus. Meldingene er kryptert.", true),
-    pick("public", "# Offentlig", "Alle i huset kan finne kanalen, bli med og lese det som er skrevet.", false),
+    pick("private", "🔒 Privat", "Bare de som blir invitert, også fra andre hus. Meldingene er kryptert.", true),
+    pick("public", "# Offentlig", "Alle i huset, og i husene dere er koblet til, kan finne kanalen og bli med. Meldingene er kryptert.", false),
     el("div", { className: "row" }, el("button", { textContent: "Lag kanalen" }), button("Avbryt", close, "quiet")));
   form.onsubmit = (e) => {
     e.preventDefault();
@@ -295,16 +296,17 @@ $("new").onclick = () => {
 
 $("find").onclick = (e) => busy(e.target, async () => {
   const rooms = await api("GET", "public");
-  ask(el("h3", { textContent: "Offentlige kanaler i huset" }),
+  ask(el("h3", { textContent: "Offentlige kanaler" }),
+    el("p", { className: "dim", textContent: "Du ser det som skrives etter at du ble med." }),
     ...(rooms.length ? rooms.map((r) => el("div", { className: "link" },
-      el("div", {}, el("strong", { textContent: "# " + r.name }), el("div", { className: "dim", textContent: r.members === 1 ? "1 er med" : r.members + " er med" })),
-      button("Bli med", (ev) => busy(ev.target, async () => { await api("POST", roomPath(r.id, "/join")); close(); await refresh(); await openRoom(r.id); }))))
+      el("div", {}, el("strong", { textContent: "# " + r.name }), el("div", { className: "dim", textContent: (r.house ?? state.name) + " · " + (r.home ? "bare dette huset · " : "") + r.members + " er med" })),
+      button("Bli med", (ev) => busy(ev.target, async () => { await api("POST", roomPath(r.id, "/join"), { text: r.from ?? "" }); close(); await refresh(); await openRoom(r.id); }))))
       : [el("p", { textContent: "Det er ingen flere." })]),
     button("Lukk", close, "quiet"));
 });
 
 $("room-people").onclick = (e) => busy(e.target, async () => {
-  const id = open, isPublic = state.rooms.find((r) => r.id === id)?.public;
+  const id = open, { public: isPublic, home } = state.rooms.find((r) => r.id === id) ?? {};
   const members = room.members;
   const label = (p) => p.name + (p.house ? " · " + p.house : "");
   const invite = el("div", {}, el("p", { className: "dim", textContent: "Henter hvem du kan invitere …" }));
@@ -317,14 +319,14 @@ $("room-people").onclick = (e) => busy(e.target, async () => {
       })), "danger")));
   const all = await api("GET", "people");
   const missing = state.links.filter((l) => !all.online.includes(l.server));
-  const can = all.people.filter((p) => (!isPublic || !p.house) && !members.some((m) => m.id === p.id));
+  const can = all.people.filter((p) => (!home || !p.house) && !members.some((m) => m.id === p.id));
   invite.replaceChildren(
     ...can.map((p) => el("div", { className: "link", title: p.id }, el("span", { textContent: label(p) }),
       button("Inviter", (ev) => busy(ev.target, async () => {
         await api("POST", roomPath(id, "/invite"), { text: p.id }); ev.target.replaceWith(el("span", { className: "dim", textContent: "Invitert" }));
       }), "quiet"))),
     can.length ? "" : el("p", { className: "dim", textContent: "Ingen flere å invitere. Folk dukker opp her når de har åpnet appen én gang." }),
-    isPublic || !missing.length ? "" : el("p", { className: "dim", textContent: "Svarer ikke nå: " + missing.map((l) => l.name).join(", ") }));
+    home || !missing.length ? "" : el("p", { className: "dim", textContent: "Svarer ikke nå: " + missing.map((l) => l.name).join(", ") }));
 });
 
 function drawHouses(online) {
@@ -344,16 +346,16 @@ function drawHouses(online) {
       button("Lag koblingskode", (e) => busy(e.target, async () => {
         const made = await api("POST", "code");
         const text = el("textarea", { className: "code", readOnly: true, value: made.code, ariaLabel: "Koblingskode" });
-        output.replaceChildren(el("p", { className: "dim", style: "margin-top:12px", textContent: "Send koden til den andre. Den virker én gang, i 24 timer. Den som har koden, kan koble seg til huset ditt." }), text,
+        output.replaceChildren(el("p", { className: "dim", style: "margin-top:12px", textContent: "Send koden til den andre. Den virker én gang, i 24 timer. Den som har koden, kan koble seg til huset ditt, og finner da også de offentlige kanalene deres." }), text,
           el("div", { className: "row" }, button("Kopier", async (ev) => { text.select(); try { await navigator.clipboard.writeText(text.value); } catch { document.execCommand("copy"); } ev.target.textContent = "Kopiert"; }, "quiet"),
             button("Trekk tilbake", (ev) => busy(ev.target, async () => { await api("DELETE", "code"); output.replaceChildren(); }), "danger")));
       })), output,
       el("label", { className: "label", htmlFor: "code-in", style: "margin-top:16px", textContent: "Har du fått en kode?" }), input,
       button("Koble til", (e) => busy(e.target, async () => {
-        const made = await api("POST", "links", { text: input.value }); await refresh(); drawHouses(); tell(`Koblet til ${made.name}. Nå kan dere invitere hverandre til private kanaler.`);
+        const made = await api("POST", "links", { text: input.value }); await refresh(); drawHouses(); tell(`Koblet til ${made.name}. Offentlige kanaler finner dere under «Finn kanaler», og til private kan dere invitere hverandre.`);
       }))),
     el("section", { className: "box" }, el("h3", { textContent: "Greit å vite" }),
-      el("p", { textContent: "Alle husene i en kanal må være koblet til hverandre. Hus du er koblet til, ser navnene på dem som bruker chatten her." }),
+      el("p", { textContent: "Alle husene i en kanal må være koblet til hverandre. Hus du er koblet til, ser navnene på dem som bruker chatten her, og kan bli med i de offentlige kanalene." }),
       el("p", { textContent: "Alle i huset som har appen i menyen, kan koble til og fra." }),
       el("p", { textContent: "Meldingene er ikke med i Home Assistant-backupen. Ryker boksen, eller avinstalleres appen, er de borte." })));
 }

@@ -182,9 +182,15 @@ fn own_people(app: &App) -> Value {
         .collect()
 }
 
-/// Everyone in a channel must be connected to everyone else, so the one who invites asks first.
+/// Questions from a connected house. Everyone in a channel must be connected to everyone else, so
+/// the one who invites asks about that first. Or: which public channels were made here?
 async fn knows(State(app): Shared, headers: HeaderMap, Json(ask): Json<Value>) -> Answer {
     caller(&app, &headers)?;
+    if ask["channels"] == true {
+        let mut channels = app.people.channels(&app).await;
+        channels.retain(|c| c["home"] == false && c["house"].is_null());
+        return Ok(Json(json!({ "channels": channels })));
+    }
     let server = ask["server"].as_str().unwrap_or_default();
     Ok(Json(
         json!({ "knows": app.store.lock().links.contains_key(server) }),
@@ -385,32 +391,39 @@ pub async fn disconnect(app: &App, server: &str) -> Answer {
     Ok(Json(json!({})))
 }
 
+/// Asks all connected houses at once: server, name and answer from those that answer.
+async fn ask_all(
+    app: &Arc<App>,
+    what: &'static str,
+    body: Option<Value>,
+) -> Vec<(String, String, Value)> {
+    let links = app.store.lock().links.clone();
+    let asked: Vec<_> = links
+        .into_iter()
+        .map(|(server, link)| {
+            let (app, body) = (app.clone(), body.clone());
+            tokio::spawn(async move {
+                let own = app.store.server();
+                let answer = app.net.call(&server, what, &own, &link.ours, body).await;
+                Some((server, link.name, answer.ok()?))
+            })
+        })
+        .collect();
+    let mut answers = Vec::new();
+    for task in asked {
+        answers.extend(task.await.ok().flatten());
+    }
+    answers
+}
+
 /// Everyone who can be invited, and which connected houses answer right now.
 pub async fn everyone(app: &Arc<App>) -> Value {
-    let links = app.store.lock().links.clone();
     let mut people = Vec::new();
     for p in own_people(app).as_array().into_iter().flatten() {
         people.push(json!({ "id": p["id"], "name": p["name"], "house": null }));
     }
-    let asked: Vec<_> = links
-        .into_iter()
-        .map(|(server, link)| {
-            let app = app.clone();
-            tokio::spawn(async move {
-                let own = app.store.server();
-                let answer = app
-                    .net
-                    .call(&server, "people", &own, &link.ours, None)
-                    .await;
-                (server, link.name, answer)
-            })
-        })
-        .collect();
     let mut online = Vec::new();
-    for task in asked {
-        let Ok((server, house, Ok(answer))) = task.await else {
-            continue;
-        };
+    for (server, house, answer) in ask_all(app, "people", None).await {
         for p in answer.as_array().into_iter().flatten().take(200) {
             let id = p["id"].as_str().unwrap_or_default();
             // A house can only speak for its own people.
@@ -422,6 +435,12 @@ pub async fn everyone(app: &Arc<App>) -> Value {
         online.push(server);
     }
     json!({ "people": people, "online": online })
+}
+
+fn must_connect(one: &str, other: &str) -> Fail {
+    Fail::bad(format!(
+        "{one} og {other} må koble seg sammen først. Alle husene i en kanal må være koblet til hverandre."
+    ))
 }
 
 impl Net {
@@ -495,6 +514,51 @@ impl Net {
         }
     }
 
+    /// Public channels made in the connected houses.
+    pub async fn channels(&self, app: &Arc<App>) -> Vec<Value> {
+        let mut found = Vec::new();
+        for (server, house, answer) in
+            ask_all(app, "knows", Some(json!({ "channels": true }))).await
+        {
+            for c in answer["channels"]
+                .as_array()
+                .into_iter()
+                .flatten()
+                .take(200)
+            {
+                let name = store::clean(c["name"].as_str().unwrap_or_default(), 80);
+                found.push(
+                    json!({ "id": c["id"].as_str(), "name": name, "from": server,
+                                   "house": house, "members": c["members"].as_u64() }),
+                );
+            }
+        }
+        found
+    }
+
+    /// A public channel in another house can be joined when we are connected to everyone in it.
+    pub async fn may_join(&self, app: &App, server: &str, id: &str) -> Result<(), Fail> {
+        let links = app.store.lock().links.clone();
+        let own = app.store.server();
+        let link = links
+            .get(server)
+            .ok_or_else(|| Fail::bad("Dere er ikke koblet til huset"))?;
+        let ask = Some(json!({ "channels": true }));
+        let answer = self.call(server, "knows", &own, &link.ours, ask).await?;
+        let channel = answer["channels"]
+            .as_array()
+            .and_then(|all| all.iter().find(|c| c["id"] == id))
+            .ok_or_else(|| Fail::bad("Kanalen finnes ikke lenger"))?;
+        for house in channel["houses"].as_array().into_iter().flatten() {
+            let other = house["server"].as_str().unwrap_or_default();
+            if other != own && !links.contains_key(other) {
+                let other = house_name(house["name"].as_str().unwrap_or_default());
+                return Err(must_connect(&app.store.config.name, &other));
+            }
+        }
+        Ok(())
+    }
+
     pub async fn all_connected(
         &self,
         app: &App,
@@ -514,11 +578,7 @@ impl Net {
             let ask = Some(json!({ "server": other }));
             let answer = self.call(target, "knows", &own, &link.ours, ask).await?;
             if answer["knows"] != true {
-                return Err(Fail::bad(format!(
-                    "{} og {} må koble seg sammen først. Alle husene i en kanal må være koblet til hverandre.",
-                    name(target),
-                    name(other)
-                )));
+                return Err(must_connect(&name(target), &name(other)));
             }
         }
         Ok(())

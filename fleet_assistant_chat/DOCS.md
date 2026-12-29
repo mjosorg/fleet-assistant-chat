@@ -18,10 +18,15 @@ Skal dere bare chatte i huset, kan du hoppe over punkt 2.
 ## Kanaler
 | | Hvem ser den | Lagring |
 |---|---|---|
-| **# Offentlig** | Alle i huset kan finne den, bli med og lese det som er skrevet | Bare på denne boksen, ikke kryptert der |
+| **# Offentlig** | Alle i huset, og i husene dere er koblet til, kan finne den og bli med | Kryptert, på boksen til hvert hus som er med |
 | **🔒 Privat** | Bare de som er invitert, også fra andre hus | Kryptert, på boksen til hvert hus som er med |
 
-Den som blir med i en privat kanal, kan ikke lese det som ble skrevet før.
+Velg **Finn kanaler** for å se de offentlige kanalene. Offentlig betyr aldri åpen for internett, bare for hus
+dere selv har koblet til. Kobler dere til et nytt hus, kan også de som bor der, bli med.
+
+Den som blir med i en kanal, kan ikke lese det som ble skrevet før.
+
+Offentlige kanaler laget før 0.2.0 er merket «Bare dette huset». De forlater aldri boksen og er ikke kryptert.
 
 ## Koble til et annet hus
 Velg **Andre hus → Lag koblingskode** og send koden til den andre, som limer den inn hos seg. Koden virker én
@@ -37,8 +42,8 @@ gang, i 24 timer. Gjenta for hvert hus.
   og koblinger borte. Etter en gjenoppretting må chatten startes og husene kobles sammen på nytt.
 - **Nøklene ligger på boksen.** En som har full administratortilgang til selve boksen, kan lese meldingene.
 - **Kanalnavn, hvem som er med og når det skrives, er ikke kryptert** mellom husene. Går Home Assistant-adressen
-  din gjennom en mellomtjener, kan den som driver den, se dette, men ikke innholdet i private kanaler.
-- Hus du er koblet til, ser navnene på dem som bruker chatten hos deg.
+  din gjennom en mellomtjener, kan den som driver den, se dette, men ikke meldingene.
+- Hus du er koblet til, ser navnene på dem som bruker chatten hos deg, og kan bli med i de offentlige kanalene.
 - **Alle som har appen i menyen**, kan koble til og fra andre hus.
 - Det du har sendt til et annet hus, ligger der også etter at dere har koblet fra.
 - Appen har ingen varsler på telefonen ennå. Du må åpne den for å se nye meldinger.

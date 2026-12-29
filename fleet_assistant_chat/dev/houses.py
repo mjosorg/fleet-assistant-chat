@@ -218,8 +218,9 @@ async def check(s: aiohttp.ClientSession, a: House, b: House, c: House) -> None:
     await kari.say(public, "Hei alle hjemme")
     assert [r["name"] for r in await per("GET", "public")] == ["Hele huset"]
     await per("GET", f"rooms/{quote(public)}", status=404)
-    await per("POST", f"rooms/{quote(public)}/join")
-    assert await per.texts(public) == ["Hei alle hjemme"]
+    await per("POST", f"rooms/{quote(public)}/join", {"text": ""})
+    assert "Hei alle hjemme" not in await per.texts(public)
+    await per.sees_member(public, (await per("GET", "state"))["me"])
     await per.say(public, "Hei Kari ✨ <b>")
     await kari.sees(public, "Hei Kari ✨ <b>")
     for _ in range(100):
@@ -236,7 +237,9 @@ async def check(s: aiohttp.ClientSession, a: House, b: House, c: House) -> None:
         await asyncio.sleep(0.05)
     else:
         raise AssertionError("still unread")
-    done("Public channel: found, joined, older messages readable, unread counter")
+    home = await old_channel(s, a)
+    assert [(r["id"], r["home"]) for r in await per("GET", "public")] == [(home, True)]
+    done("Public channel: found and joined without an invitation, unread counter")
 
     await kari("POST", "links", {"text": "tull"}, status=400)
     code = await connect(kari, ola)
@@ -253,16 +256,30 @@ async def check(s: aiohttp.ClientSession, a: House, b: House, c: House) -> None:
     assert people["online"] == [b.server]
     ola_id = next(p["id"] for p in people["people"] if p["name"] == "Ola")
     assert {p["name"] for p in (await ola("GET", "people"))["people"]} == {"Ola", "Kari Nordmann", "Per Ødegård"}
-    assert await ola("GET", "public") == [], "public channels must stay in the house"
-    await kari("POST", f"rooms/{quote(public)}/invite", {"text": ola_id}, status=400)
+
+    # Ola finds the public channel in Kari's house. Not the one that was made to stay there.
+    found = await ola("GET", "public")
+    assert [(r["id"], r["name"], r["house"], r["from"]) for r in found] == [(public, "Hele huset", "Fjorden", a.server)], found
+    await ola("POST", f"rooms/{quote(home)}/join", {"text": a.server}, status=400)
+    await kari("POST", f"rooms/{quote(home)}/invite", {"text": ola_id}, status=400)
+    await ola("POST", f"rooms/{quote(public)}/join", {"text": a.server})
+    assert await ola("GET", "public") == []
+    await asyncio.gather(kari.sees_member(public, ola_id), per.sees_member(public, ola_id))
+    await per.say(public, "Velkommen til kanalen")
+    first = await ola.sees(public, "Velkommen til kanalen")
+    await ola.say(public, "Hei fra Skogen")
+    await asyncio.gather(kari.sees(public, "Hei fra Skogen"), per.sees(public, "Hei fra Skogen"))
+    assert "Hei alle hjemme" not in await ola.texts(public)
+    done(f"Public channel in another house: found and joined without an invitation, {first:.1f} s first message")
 
     private = (await kari("POST", "rooms", {"name": "Dugnad", "public": False}))["id"]
     await kari.say(private, "Skrevet før Ola kom")
     await kari("POST", f"rooms/{quote(private)}/invite", {"text": ola_id})
     assert await ola.invited("Dugnad") == private
-    await ola("POST", f"rooms/{quote(private)}/join")
+    await ola("POST", f"rooms/{quote(private)}/join", {"text": ""})
     await per("GET", f"rooms/{quote(private)}", status=404)
-    await per("POST", f"rooms/{quote(private)}/join", status=502)
+    await per("POST", f"rooms/{quote(private)}/join", {"text": ""}, status=502)
+    assert private not in [r["id"] for r in await per("GET", "public")]
     secret = "Nøkkelen ligger under steinen"
     await kari.say(private, secret)
     first = await ola.sees(private, secret)
@@ -271,23 +288,32 @@ async def check(s: aiohttp.ClientSession, a: House, b: House, c: House) -> None:
     done(f"Private channel between two houses: {first:.1f} s first message, {back:.1f} s answer")
 
     # What the Matrix servers themselves hold, and so what passes through a proxy.
-    for house, user, port in ((a, "kari", a.port + 12), (b, "ola", b.port + 12)):
+    for house, user, port, room in ((h, u, h.port + 12, r) for h, u in ((a, "kari"), (b, "ola")) for r in (private, public)):
         token = json.loads((house.data / f"people/{user}/session.json").read_text())["access_token"]
-        url = f"http://127.0.0.1:{port}/_matrix/client/v3/rooms/{quote(private)}/messages?dir=b&limit=50"
+        url = f"http://127.0.0.1:{port}/_matrix/client/v3/rooms/{quote(room)}/messages?dir=b&limit=50"
         async with s.get(URL(url, encoded=True), headers={"Authorization": f"Bearer {token}"}) as r:
             raw = await r.text()
         assert r.status == 200 and "m.room.encrypted" in raw
-        assert "m.room.message" not in raw and "steinen" not in raw
+        assert "m.room.message" not in raw and "steinen" not in raw and "Velkommen til" not in raw
     done("Only encrypted text on both servers")
 
     await connect(eva, kari)
     eva_id = next(p["id"] for p in (await kari("GET", "people"))["people"] if p["name"] == "Eva")
     no = await kari("POST", f"rooms/{quote(private)}/invite", {"text": eva_id}, status=400)
     assert "Brygga og Skogen må koble seg sammen først" in no["error"], no
+    found = await eva("GET", "public")
+    assert [r["id"] for r in found] == [public], found
+    no = await eva("POST", f"rooms/{quote(public)}/join", {"text": a.server}, status=400)
+    assert "Brygga og Skogen må koble seg sammen først" in no["error"], no
+    await eva("POST", f"rooms/{quote(private)}/join", {"text": a.server}, status=400)
     await connect(ola, eva)
+    await eva("POST", f"rooms/{quote(public)}/join", {"text": a.server})
+    await asyncio.gather(*(p.sees_member(public, eva_id) for p in (kari, per, ola)))
+    await ola.say(public, "Tre hus")
+    await asyncio.gather(*(p.sees(public, "Tre hus") for p in (kari, per, eva)))
     await kari("POST", f"rooms/{quote(private)}/invite", {"text": eva_id})
     await eva.invited("Dugnad")
-    await eva("POST", f"rooms/{quote(private)}/join")
+    await eva("POST", f"rooms/{quote(private)}/join", {"text": ""})
     # Ola's house must hear that she has joined before it can encrypt for her.
     await ola.sees_member(private, eva_id)
     await ola.say(private, "Velkommen, Eva")
@@ -296,7 +322,7 @@ async def check(s: aiohttp.ClientSession, a: House, b: House, c: House) -> None:
     await asyncio.gather(kari.sees(private, "Hei fra Brygga"), ola.sees(private, "Hei fra Brygga"))
     seen = await eva.texts(private)
     assert secret not in seen, seen
-    done("Three houses in one channel, only after all are connected. Newcomers cannot read back")
+    done("Three houses in one channel, public and private, only after all are connected. Newcomers cannot read back")
 
     await attack(s, a, b, code)
     done("Everything else is stopped at the door")
@@ -331,6 +357,10 @@ async def check(s: aiohttp.ClientSession, a: House, b: House, c: House) -> None:
     await eva.sees(private, "Skal ikke fram")
     await asyncio.sleep(3)
     assert "Skal ikke fram" not in await ola.texts(private)
+    later = (await kari("POST", "rooms", {"name": "Etterpå", "public": True}))["id"]
+    assert await ola("GET", "public") == []
+    await ola("POST", f"rooms/{quote(later)}/join", {"text": a.server}, status=400)
+    assert [r["id"] for r in await eva("GET", "public")] == [later]
     done("Disconnected on both sides at once, and messages stop")
 
     await kari("DELETE", f"rooms/{quote(private)}")
@@ -342,6 +372,22 @@ async def check(s: aiohttp.ClientSession, a: House, b: House, c: House) -> None:
             used.append([int(re.search(rf"{k}:\s+(\d+)", status)[1]) // 1024 for k in ("VmRSS", "RssAnon")])
         size = sum(f.stat().st_size for f in house.data.rglob("*") if f.is_file()) // 1_000_000
         print(f"         {house.name}: {used} MB memory [total, without program code] (app, Matrix server), {size} MB disk")
+
+
+async def old_channel(s: aiohttp.ClientSession, house: House) -> str:
+    """A public channel from before 0.2.0: only for this house, and not encrypted."""
+    token = json.loads((house.data / "people/kari/session.json").read_text())["access_token"]
+    body = {"name": "Gammel", "preset": "public_chat", "creation_content": {"m.federate": False}}
+    url = f"http://127.0.0.1:{house.port + 12}/_matrix/client/v3/createRoom"
+    async with s.post(url, json=body, headers={"Authorization": f"Bearer {token}"}) as r:
+        room = (await r.json())["room_id"]
+    kari = Person(s, house, "kari")
+    for _ in range(100):
+        if any(r["id"] == room and r["public"] and r["home"] for r in (await kari("GET", "state"))["rooms"]):
+            await kari.say(room, "Fortsatt i bruk")
+            return room
+        await asyncio.sleep(0.05)
+    raise AssertionError("the old channel never came")
 
 
 async def attack(s: aiohttp.ClientSession, a: House, b: House, code: str) -> None:
@@ -375,7 +421,7 @@ async def attack(s: aiohttp.ClientSession, a: House, b: House, code: str) -> Non
         for path in ("people", "confirm", "knows", "goodbye"):
             method = "GET" if path == "people" else "POST"
             for access in ("", f"{b.server} x", "x y"):
-                status, _ = await call(method, f"{own}/{path}", headers={"X-Fac-Access": access}, json={"server": "x"})
+                status, _ = await call(method, f"{own}/{path}", headers={"X-Fac-Access": access}, json={"server": "x", "channels": True})
                 assert status == 401, (path, access, status)
     status, _ = await call("POST", f"{own}/pair", json={"token": "x", "server": b.server, "name": "x", "secret": "x"})
     assert status == 401, status

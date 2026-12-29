@@ -204,7 +204,7 @@ async fn start(State(app): Shared) -> Answer {
 }
 
 async fn public(State(app): Shared, Extension(user): Who) -> Answer {
-    person(&app, &user).await?.public().await.map(Json)
+    Ok(Json(person(&app, &user).await?.public(&app).await))
 }
 
 async fn everyone(State(app): Shared, Extension(user): Who) -> Answer {
@@ -260,8 +260,14 @@ async fn leave(State(app): Shared, Extension(user): Who, Path(id): Path<String>)
     person(&app, &user).await?.leave(&id).await.map(Json)
 }
 
-async fn join(State(app): Shared, Extension(user): Who, Path(id): Path<String>) -> Answer {
-    person(&app, &user).await?.join(&id).await.map(Json)
+async fn join(
+    State(app): Shared,
+    Extension(user): Who,
+    Path(id): Path<String>,
+    Json(from): Json<Text>,
+) -> Answer {
+    let person = person(&app, &user).await?;
+    person.join(&app, &id, &from.text).await.map(Json)
 }
 
 async fn invite(

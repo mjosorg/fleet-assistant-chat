@@ -3,8 +3,8 @@
 En Home Assistant-app: **chat i huset, og kryptert med andre hus du kobler deg til selv.** Ingen sentral
 tjeneste, ingen konto og ingen åpne porter. Bygd på den åpne standarden [Matrix](https://matrix.org).
 
-Status: 0.1.1, MVP. Testet med tre hus på én PC, hvert med ekte Home Assistant Core. Ikke prøvd på en ekte
-HA-installasjon ennå.
+Status: 0.2.0, MVP. Testet med tre hus på én PC, hvert med ekte Home Assistant Core. Prøves nå på to ekte
+installasjoner.
 
 Bruksanvisningen ligger i [DOCS.md](fleet_assistant_chat/DOCS.md).
 
@@ -28,7 +28,8 @@ annet hus ─ https 443 ─▶ Home Assistant ─ integrasjonen ─▶ appen ─
 |---|---|
 | Fremmede servere | Tuwunel snakker bare med tilkoblede hus, og appen avviser andre før de når Tuwunel. Matrix-trafikk er signert |
 | Gjetting av kode eller tilgang | 256 tilfeldige bit. Koden virker én gang og går ut etter 24 timer. Bare sjekksummer av det andre viser oss, lagres |
-| En kanal som ikke er kryptert | Appen sender bare ukryptert i kanaler som ikke kan forlate boksen (`m.federate: false`) |
+| En kanal som ikke er kryptert | Alle nye kanaler er kryptert. Appen sender bare ukryptert i gamle kanaler som ikke kan forlate boksen (`m.federate: false`) |
+| Fremmede i en offentlig kanal | Bare tilkoblede hus får listen over kanaler, og bare de kan nå serveren og bli med |
 | Et hus utgir seg for et annet | Hus kan bare oppgi sine egne brukere, og meldinger vises med navnet på huset |
 | Andre apper på boksen | Siden svarer bare Supervisor (172.30.32.2), som sier hvem brukeren er |
 | Skadelig tekst | Alt fra andre vises som tekst, aldri som HTML, og siden kan ikke hente noe utenfra |

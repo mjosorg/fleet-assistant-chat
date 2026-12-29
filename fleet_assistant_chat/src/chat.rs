@@ -10,14 +10,10 @@ use matrix_sdk::{
     deserialized_responses::TimelineEventKind,
     room::MessagesOptions,
     ruma::{
-        EventId, OwnedUserId, RoomId, UserId,
+        EventId, OwnedServerName, OwnedUserId, RoomId, UserId,
         api::client::{
-            directory::get_public_rooms_filtered::v3::Request as PublicRooms,
             receipt::create_receipt::v3::ReceiptType,
-            room::{
-                Visibility,
-                create_room::v3::{CreationContent, Request as CreateRoom, RoomPreset},
-            },
+            room::create_room::v3::{Request as CreateRoom, RoomPreset},
         },
         assign,
         events::{
@@ -25,7 +21,6 @@ use matrix_sdk::{
             receipt::ReceiptThread,
             room::{encryption::RoomEncryptionEventContent, message::RoomMessageEventContent},
         },
-        serde::Raw,
         uint,
     },
 };
@@ -132,6 +127,31 @@ impl People {
             .map_err(|e| Fail::inside("innlogging", e))?;
         all.insert(ha_id.into(), person.clone());
         Ok(person)
+    }
+
+    /// Public channels that someone in the house is in.
+    pub async fn channels(&self, app: &App) -> Vec<Value> {
+        let people: Vec<_> = self.0.lock().await.values().cloned().collect();
+        let mut found = BTreeMap::new();
+        for room in people.iter().flat_map(|p| p.client.joined_rooms()) {
+            if !is_public(&room) || found.contains_key(room.room_id()) {
+                continue;
+            }
+            let Ok(members) = room.members(RoomMemberships::ACTIVE).await else {
+                continue;
+            };
+            let houses: BTreeSet<_> = members.iter().map(|m| m.user_id().server_name()).collect();
+            let houses: Vec<_> = houses
+                .iter()
+                .map(|s| json!({ "server": s, "name": app.store.house(s.as_str()) }))
+                .collect();
+            let channel = json!({
+                "id": room.room_id(), "name": room_name(&room), "home": stays_home(&room),
+                "house": made_by(app, &room), "members": members.len(), "houses": houses,
+            });
+            found.insert(room.room_id().to_owned(), channel);
+        }
+        found.into_values().collect()
     }
 
     pub async fn changed(&self) {
@@ -249,17 +269,20 @@ async fn connect(app: &App, user: &store::User) -> Result<Arc<Person>, String> {
 /// The house a person belongs to, as shown on the page. None is our own.
 fn house(app: &App, user: &UserId) -> Option<String> {
     let server = user.server_name().as_str();
-    let state = app.store.lock();
-    if state.server.as_deref() == Some(server) {
-        return None;
-    }
-    Some(state.links.get(server).map_or_else(
-        || server.trim_end_matches(":443").to_string(),
-        |l| l.name.clone(),
-    ))
+    (server != app.store.server()).then(|| app.store.house(server))
 }
 
-/// Never leaves the box. Everything else must be encrypted.
+/// The house a channel was made in. None is our own.
+fn made_by(app: &App, room: &Room) -> Option<String> {
+    house(app, room.creators()?.first()?)
+}
+
+/// Everyone in the connected houses can find it and join.
+fn is_public(room: &Room) -> bool {
+    room.is_public() == Some(true)
+}
+
+/// Never leaves the box: public channels made before 0.2.0. Everything else must be encrypted.
 fn stays_home(room: &Room) -> bool {
     room.create_content().is_some_and(|c| !c.federate)
 }
@@ -308,7 +331,8 @@ impl Person {
             .joined_rooms()
             .iter()
             .map(|r| {
-                json!({ "id": r.room_id(), "name": room_name(r), "public": stays_home(r),
+                json!({ "id": r.room_id(), "name": room_name(r), "public": is_public(r),
+                        "home": stays_home(r), "house": made_by(app, r),
                         "unread": r.unread_notification_counts().notification_count })
             })
             .collect();
@@ -333,29 +357,19 @@ impl Person {
         json!({ "rooms": rooms, "invites": invites })
     }
 
-    /// Public channels here that the person is not in yet.
-    pub async fn public(&self) -> Answer {
-        // The simpler call for this list is sent without the login, and is refused.
-        let request = assign!(PublicRooms::new(), { limit: Some(uint!(200)) });
-        let all = self
+    /// Public channels here and in the connected houses that the person is not in yet.
+    pub async fn public(&self, app: &Arc<App>) -> Value {
+        let mut all = app.people.channels(app).await;
+        // Those already here come first, so the rest are only found elsewhere.
+        all.extend(app.net.channels(app).await);
+        let mut seen: BTreeSet<String> = self
             .client
-            .public_rooms_filtered(request)
-            .await
-            .map_err(|e| Fail::inside("kanallisten", e))?;
-        let joined = |id: &RoomId| {
-            self.client
-                .get_room(id)
-                .is_some_and(|r| r.state() == RoomState::Joined)
-        };
-        Ok(all
-            .chunk
-            .into_iter()
-            .filter(|r| !joined(&r.room_id))
-            .map(|r| {
-                json!({ "id": r.room_id, "members": r.num_joined_members,
-                        "name": store::clean(r.name.as_deref().unwrap_or("Uten navn"), 80) })
-            })
-            .collect())
+            .joined_rooms()
+            .iter()
+            .map(|r| r.room_id().to_string())
+            .collect();
+        all.retain(|c| seen.insert(c["id"].as_str().unwrap_or_default().into()));
+        all.into()
     }
 
     pub async fn create(&self, name: &str, public: bool) -> Answer {
@@ -363,19 +377,12 @@ impl Person {
         if name.is_empty() {
             return Err(Fail::bad("Gi kanalen et navn"));
         }
-        let mut request = assign!(CreateRoom::new(), { name: Some(name) });
-        if public {
-            request.preset = Some(RoomPreset::PublicChat);
-            request.visibility = Visibility::Public;
-            let content = assign!(CreationContent::new(), { federate: false });
-            request.creation_content =
-                Some(Raw::new(&content).map_err(|e| Fail::inside("ny kanal", e))?);
-        } else {
-            request.preset = Some(RoomPreset::PrivateChat);
-            let encrypted = RoomEncryptionEventContent::with_recommended_defaults();
-            request.initial_state =
-                vec![InitialStateEvent::with_empty_state_key(encrypted).to_raw_any()];
-        }
+        let encrypted = RoomEncryptionEventContent::with_recommended_defaults();
+        let request = assign!(CreateRoom::new(), {
+            name: Some(name),
+            preset: Some(if public { RoomPreset::PublicChat } else { RoomPreset::PrivateChat }),
+            initial_state: vec![InitialStateEvent::with_empty_state_key(encrypted).to_raw_any()],
+        });
         let room = self
             .client
             .create_room(request)
@@ -392,6 +399,7 @@ impl Person {
                 && room.state() == RoomState::Joined
                 && room.name().is_some()
                 && room.create_content().is_some()
+                && room.join_rule().is_some()
             {
                 break;
             }
@@ -400,9 +408,17 @@ impl Person {
         self.touch();
     }
 
-    pub async fn join(&self, id: &str) -> Answer {
+    /// `from` is the connected house a public channel was found in. Empty when it is here already,
+    /// or for an invitation.
+    pub async fn join(&self, app: &App, id: &str, from: &str) -> Answer {
         let id = RoomId::parse(id).map_err(|_| Fail::bad("Ukjent kanal"))?;
-        self.client.join_room_by_id(&id).await.map_err(|e| {
+        let mut via: Vec<OwnedServerName> = Vec::new();
+        if !from.is_empty() {
+            app.net.may_join(app, from, id.as_str()).await?;
+            via.push(from.try_into().map_err(|_| Fail::bad("Ukjent hus"))?);
+        }
+        let joined = self.client.join_room_by_id_or_alias((&*id).into(), &via);
+        joined.await.map_err(|e| {
             eprintln!("WARNING: join: {e}");
             Fail(
                 StatusCode::BAD_GATEWAY,
@@ -465,7 +481,7 @@ impl Person {
         if target != own {
             if stays_home(&room) {
                 return Err(Fail::bad(
-                    "Offentlige kanaler er bare for dette huset. Lag en privat kanal i stedet.",
+                    "Denne kanalen er bare for dette huset. Lag en ny for å ha med andre hus.",
                 ));
             }
             let members = room
