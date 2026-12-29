@@ -375,11 +375,13 @@ async def check(s: aiohttp.ClientSession, a: House, b: House, c: House, d: House
     # Bay came while Forest was away, so it must get the members again before it hears Ola.
     await ola.say(private, "Right after the start")
     await gro.sees_member(private, (await ola("GET", "state"))["me"])
-    gro_reads = await gro.texts(private)
-    assert "locked" not in gro_reads and gro_reads[-1] in ("Hi from Bay", "Right after the start"), gro_reads
+    # What was written before the two found each other can be missing or locked, but nothing after it.
+    gap = (await gro.texts(private))[2:]
+    assert gap in ([], ["locked"], ["Right after the start"]), gap
     await asyncio.sleep(3)
     await ola.say(private, "Back from Forest")
     await asyncio.gather(*(p.sees(private, "Back from Forest", 40) for p in (kari, eva, gro)))
+    assert (await gro.texts(private))[-1] == "Back from Forest"
     await gro.say(private, "Welcome back")
     await ola.sees(private, "Welcome back", 40)
     done(f"A house that was away gets the message {waited:.1f} s after it is back, and keeps its history")

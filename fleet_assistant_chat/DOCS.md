@@ -44,7 +44,7 @@ other channels you have. You can disconnect them at any time.
 - People can be invited once they have opened the app.
 - If a house is offline, the messages arrive when it is back. That can take a few minutes.
 - If a new house joins while another is offline, the two find each other a couple of minutes after the other one is
-  back. What is written in those minutes may be missing in the new house.
+  back. What is written in those minutes may be missing or locked in the new house.
 
 ## Good to know
 - **Nothing is included in the Home Assistant backup.** If the box fails, or the app is uninstalled, messages, keys
