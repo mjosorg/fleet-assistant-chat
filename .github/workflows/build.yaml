@@ -56,7 +56,7 @@ jobs:
             --label org.opencontainers.image.source=https://github.com/${{ github.repository }} .
       - name: The image starts, answers and stops
         run: |
-          mkdir data && echo '{"navn":"Test","ekstern_adresse":"https://test.example.org"}' > data/options.json
+          mkdir data && echo '{"name":"Test","external_address":"https://test.example.org"}' > data/options.json
           # As after "Start chatten", so that the Matrix server starts too.
           echo '{"server":"test.example.org:443","login_key":"only-for-this-test","users":{},"links":{},"code":null}' > data/state.json
           docker run -d --name app -v "$PWD/data:/data" -p 8099:8099 -p 8326:8326 app

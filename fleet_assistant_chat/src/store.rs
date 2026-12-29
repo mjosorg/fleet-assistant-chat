@@ -31,14 +31,37 @@ pub struct Config {
 #[derive(Deserialize)]
 struct Options {
     #[serde(default)]
+    name: String,
+    #[serde(default)]
+    external_address: String,
+    /// What the two were called before 0.4.0. Used when the new ones are empty.
+    #[serde(default)]
     navn: String,
     #[serde(default)]
     ekstern_adresse: String,
 }
 
+impl Options {
+    fn name(&self) -> String {
+        let name = clean(&self.name, 40);
+        if name.is_empty() {
+            clean(&self.navn, 40)
+        } else {
+            name
+        }
+    }
+
+    fn address(&self) -> &str {
+        match self.external_address.trim() {
+            "" => self.ekstern_adresse.trim(),
+            address => address,
+        }
+    }
+}
+
 /// Turns what people paste into `host:port`.
 fn server_name(address: &str, any_port: bool) -> Result<String, String> {
-    let wrong = || "Ekstern adresse må se slik ut: https://hjemme.eksempel.no".to_string();
+    let wrong = || "The external address must look like this: https://home.example.com".to_string();
     let rest = address.trim().trim_end_matches('/');
     let rest = rest.strip_prefix("https://").unwrap_or(rest);
     let (host, port) = rest.split_once(':').unwrap_or((rest, "443"));
@@ -57,7 +80,8 @@ fn server_name(address: &str, any_port: bool) -> Result<String, String> {
     }
     if !any_port && (port != "443" || host.parse::<IpAddr>().is_ok()) {
         return Err(
-            "Ekstern adresse må være et vanlig navn på port 443, uten portnummer".to_string(),
+            "The external address must be an ordinary name on port 443, without a port number"
+                .to_string(),
         );
     }
     Ok(format!("{host}:{port}"))
@@ -80,15 +104,11 @@ impl Config {
             .and_then(|p| p.parse::<u16>().ok());
         let any = IpAddr::V4(Ipv4Addr::UNSPECIFIED);
         let local = IpAddr::V4(Ipv4Addr::LOCALHOST);
-        let name = clean(&o.navn, 40);
+        let name = o.name();
         Ok(Config {
             dir: dir.into(),
-            name: if name.is_empty() {
-                "Hjemme".into()
-            } else {
-                name
-            },
-            address: Some(o.ekstern_adresse.trim())
+            name: if name.is_empty() { "Home".into() } else { name },
+            address: Some(o.address())
                 .filter(|a| !a.is_empty())
                 .map(|a| server_name(a, dev.is_some())),
             ui_addr: dev.map_or((any, 8099), |p| (local, p)).into(),
@@ -200,7 +220,7 @@ impl Store {
     pub fn save(&self, state: &State) -> Result<(), crate::Fail> {
         let text = serde_json::to_vec_pretty(state).expect("state is plain data");
         write(&self.config.dir.join("state.json"), &text)
-            .map_err(|e| crate::Fail::inside("lagring", e))
+            .map_err(|e| crate::Fail::inside("saving", e))
     }
 
     /// What the page calls a house, from its server name.
@@ -265,18 +285,32 @@ mod tests {
     use super::*;
 
     #[test]
+    fn old_and_new_options() {
+        let read = |text: &str| {
+            let o: Options = serde_json::from_str(text).unwrap();
+            (o.name(), o.address().to_string())
+        };
+        let old = r#"{"name":"","external_address":"","navn":"Old","ekstern_adresse":"old.no"}"#;
+        assert_eq!(read(old), ("Old".into(), "old.no".into()));
+        let both =
+            r#"{"name":"New","external_address":"new.no","navn":"Old","ekstern_adresse":"old.no"}"#;
+        assert_eq!(read(both), ("New".into(), "new.no".into()));
+        assert_eq!(read("{}"), (String::new(), String::new()));
+    }
+
+    #[test]
     fn addresses() {
         for ok in [
-            "https://Hjemme.Eksempel.no/",
-            "hjemme.eksempel.no",
-            "hjemme.eksempel.no:443",
+            "https://Home.Example.com/",
+            "home.example.com",
+            "home.example.com:443",
         ] {
-            assert_eq!(server_name(ok, false).unwrap(), "hjemme.eksempel.no:443");
+            assert_eq!(server_name(ok, false).unwrap(), "home.example.com:443");
         }
         for bad in [
             "http://a.no",
             "a.no:8123",
-            "a.no/sti",
+            "a.no/path",
             "192.168.1.2",
             "homeassistant",
             "a..no",

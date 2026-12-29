@@ -83,7 +83,7 @@ pub async fn let_join(app: &Arc<App>, caller: &str, channel: &str) -> Result<Val
     let houses = app.people.houses_now(channel).await.unwrap_or_default();
     let invited = houses.contains(caller);
     if !invited && !app.people.open_here(app, channel).await {
-        return Err(Fail::bad("Kanalen finnes ikke lenger"));
+        return Err(Fail::bad("The channel no longer exists"));
     }
     let house = json!({ "server": caller, "name": app.store.house(caller) });
     let refused = vouch(app, channel, &house, "").await;
@@ -112,8 +112,8 @@ pub async fn neighbours(app: &App, caller: &str) -> Value {
 
 fn refused(names: &[String], who: &str) -> Fail {
     Fail::bad(format!(
-        "{} slipper ikke inn {who}. Enten må appen oppdateres der, eller så er husene koblet fra hverandre.",
-        names.join(" og ")
+        "{} does not let {who} in. Either the app must be updated there, or the houses have been disconnected from each other.",
+        names.join(" + ")
     ))
 }
 
@@ -134,7 +134,7 @@ pub async fn before_join(
         return if invited {
             Ok(())
         } else {
-            Err(Fail::bad(format!("{name} må oppdatere chat-appen først")))
+            Err(Fail::bad(format!("{name} must update the chat app first")))
         };
     };
     let no: Vec<String> = answer["refused"]
@@ -153,7 +153,7 @@ pub async fn before_join(
     };
     if left {
         return Err(Fail::bad(
-            "Et hus dere har koblet fra, er med i kanalen. Koble dere sammen igjen med en ny kode først.",
+            "A house you have disconnected is in the channel. Connect again with a new code first.",
         ));
     }
     add(app, from, &answer["houses"]).await?;
@@ -163,7 +163,7 @@ pub async fn before_join(
 /// Before one of us invites someone in a connected house to a channel.
 pub async fn before_invite(app: &Arc<App>, target: &str, channel: &str) -> Result<(), Fail> {
     if !app.store.lock().links.contains_key(target) {
-        return Err(Fail::bad("Dere er ikke koblet til huset"));
+        return Err(Fail::bad("You are not connected to that house"));
     }
     let houses = app.people.houses(channel).await.unwrap_or_default();
     if houses.contains(target) {

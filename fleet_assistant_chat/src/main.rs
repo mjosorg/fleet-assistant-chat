@@ -31,7 +31,7 @@ impl Fail {
         eprintln!("ERROR: {what}: {why}");
         Fail(
             StatusCode::INTERNAL_SERVER_ERROR,
-            format!("Det gikk ikke ({what}). Prøv igjen."),
+            format!("That did not work ({what}). Try again."),
         )
     }
 }

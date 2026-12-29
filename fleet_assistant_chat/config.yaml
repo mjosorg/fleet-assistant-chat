@@ -1,7 +1,7 @@
 name: Fleet Assistant Chat
-version: "0.3.0"
+version: "0.4.0"
 slug: fleet_assistant_chat
-description: Chat i huset, og kryptert med andre hus du kobler deg til.
+description: Chat at home, and encrypted with other houses you connect to.
 url: https://github.com/mjosorg/fleet-assistant-chat
 # Built by GitHub. Building it on the box would take hours.
 image: ghcr.io/mjosorg/fleet-assistant-chat-{arch}
@@ -29,8 +29,11 @@ homeassistant_api: false
 backup_exclude:
   - "*"
 options:
-  navn: Hjemme
-  ekstern_adresse: ""
+  name: ""
+  external_address: ""
 schema:
-  navn: str
+  name: str?
+  external_address: str?
+  # What the two were called before 0.4.0. Must stay, or the Supervisor drops what people filled in.
+  navn: str?
   ekstern_adresse: str?

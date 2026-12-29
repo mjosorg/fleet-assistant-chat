@@ -22,7 +22,10 @@ use std::{
     time::Duration,
 };
 
+/// "Kode" is Norwegian. Still the one we write, because houses before 0.4.0 only know that.
 const CODE: &str = "FAC-KODE1:";
+/// Read already, so that a later version can start writing it.
+const NEXT_CODE: &str = "FAC-CODE1:";
 const ACCESS: &str = "x-fac-access";
 const CODE_LIFE: u64 = 24 * 3600;
 const PATIENT: Duration = Duration::from_secs(20);
@@ -76,7 +79,7 @@ async fn hello(State(app): Shared) -> Json<Value> {
 
 /// Who is calling, from the secret made when connecting.
 fn caller(app: &App, headers: &HeaderMap) -> Result<String, Fail> {
-    let no = || Fail(StatusCode::UNAUTHORIZED, "Ingen tilgang".into());
+    let no = || Fail(StatusCode::UNAUTHORIZED, "No access".into());
     let (server, secret) = access(headers).ok_or_else(no)?;
     let state = app.store.lock();
     let link = state.links.get(server).ok_or_else(no)?;
@@ -96,7 +99,7 @@ async fn pair(State(app): Shared, Json(ask): Json<Pair>) -> Answer {
     let refused = || {
         Fail(
             StatusCode::UNAUTHORIZED,
-            "Koden er brukt, trukket tilbake eller for gammel. Be om en ny.".into(),
+            "The code has been used, withdrawn or is too old. Ask for a new one.".into(),
         )
     };
     let hash = store::sum(&ask.token);
@@ -109,7 +112,7 @@ async fn pair(State(app): Shared, Json(ask): Json<Pair>) -> Answer {
     }
     let own = app.store.server();
     if !store::check_name(&ask.server, &app.store.config) || ask.server == own {
-        return Err(Fail::bad("Ugyldig adresse"));
+        return Err(Fail::bad("Invalid address"));
     }
     // Calls back on the address they gave. That proves it is theirs, and that messages can get
     // through in both directions.
@@ -119,7 +122,7 @@ async fn pair(State(app): Shared, Json(ask): Json<Pair>) -> Answer {
         .map_err(|e| {
             Fail(
                 StatusCode::BAD_GATEWAY,
-                format!("Den andre boksen fikk ikke svar fra din: {}", e.1),
+                format!("The other box got no answer from yours: {}", e.1),
             )
         })?;
     let ours = store::secret();
@@ -151,7 +154,7 @@ async fn pair(State(app): Shared, Json(ask): Json<Pair>) -> Answer {
 pub fn house_name(name: &str) -> String {
     let name = store::clean(name, 40);
     if name.is_empty() {
-        "Uten navn".into()
+        "No name".into()
     } else {
         name
     }
@@ -167,7 +170,7 @@ async fn confirm(State(app): Shared, headers: HeaderMap) -> Answer {
         {
             Ok(Json(json!({})))
         }
-        _ => Err(Fail(StatusCode::UNAUTHORIZED, "Ingen tilgang".into())),
+        _ => Err(Fail(StatusCode::UNAUTHORIZED, "No access".into())),
     }
 }
 
@@ -321,7 +324,7 @@ pub fn make_code(app: &App) -> Answer {
         name: app.store.config.name.clone(),
         token,
     };
-    let data = serde_json::to_vec(&invitation).map_err(|e| Fail::inside("kode", e))?;
+    let data = serde_json::to_vec(&invitation).map_err(|e| Fail::inside("code", e))?;
     Ok(Json(
         json!({ "code": format!("{CODE}{}.", store::b64(&data)), "expires": expires }),
     ))
@@ -336,7 +339,9 @@ pub fn withdraw_code(app: &App) -> Answer {
 
 /// Finds the code in pasted text. Tolerates line breaks and text around it.
 fn read_code(text: &str) -> Option<Invitation> {
-    let rest = &text[text.find(CODE)? + CODE.len()..];
+    let rest = [CODE, NEXT_CODE]
+        .iter()
+        .find_map(|mark| Some(text.split_once(mark)?.1))?;
     let data: String = rest
         .split('.')
         .next()?
@@ -349,11 +354,13 @@ fn read_code(text: &str) -> Option<Invitation> {
 pub async fn connect(app: &App, text: &str) -> Answer {
     let code = read_code(text)
         .filter(|c| store::check_name(&c.server, &app.store.config))
-        .ok_or_else(|| Fail::bad("Dette er ikke en hel koblingskode. Kopier alt og prøv igjen."))?;
+        .ok_or_else(|| {
+            Fail::bad("This is not a complete connection code. Copy all of it and try again.")
+        })?;
     let own = app.store.server();
     if code.server == own {
         return Err(Fail::bad(
-            "Koden er din egen. Den skal brukes hos den andre.",
+            "This is your own code. It is meant for the other house.",
         ));
     }
     let secret = store::secret();
@@ -365,7 +372,7 @@ pub async fn connect(app: &App, text: &str) -> Answer {
         name: app.store.config.name.clone(),
         secret: secret.clone(),
     };
-    let ask = serde_json::to_value(ask).map_err(|e| Fail::inside("kobling", e))?;
+    let ask = serde_json::to_value(ask).map_err(|e| Fail::inside("connection", e))?;
     let answer = app
         .net
         .call(&code.server, "pair", &own, "", Some(ask))
@@ -375,7 +382,12 @@ pub async fn connect(app: &App, text: &str) -> Answer {
     let theirs = answer["secret"]
         .as_str()
         .filter(|s| s.len() >= 40)
-        .ok_or_else(|| Fail(StatusCode::BAD_GATEWAY, "Uventet svar fra den andre".into()))?;
+        .ok_or_else(|| {
+            Fail(
+                StatusCode::BAD_GATEWAY,
+                "Unexpected answer from the other house".into(),
+            )
+        })?;
     let name = house_name(answer["name"].as_str().unwrap_or_default());
     {
         let mut state = app.store.lock();
@@ -500,7 +512,7 @@ impl Net {
                 if gone.insert(server.into()) {
                     eprintln!("WARNING: {shown}: {e}");
                 }
-                away("svarer ikke. Er boksen på nett, og er adressen riktig?")
+                away("does not answer. Is the box online, and is the address right?")
             })?;
         self.away
             .lock()
@@ -512,7 +524,7 @@ impl Net {
         while let Ok(Some(piece)) = answer.chunk().await {
             text.extend_from_slice(&piece);
             if text.len() > 1 << 20 {
-                return Err(away("svarte noe uventet"));
+                return Err(away("gave an unexpected answer"));
             }
         }
         let value: Option<Value> = serde_json::from_slice(&text).ok();
@@ -523,9 +535,9 @@ impl Net {
                 Err(Fail(StatusCode::BAD_GATEWAY, why))
             }
             _ if status == StatusCode::NOT_FOUND => Err(away(
-                "svarer, men slipper ikke chatten gjennom. Er integrasjonen lagt inn der?",
+                "answers, but does not let the chat through. Is the integration added there?",
             )),
-            _ => Err(away("svarer, men chatten er ikke klar der")),
+            _ => Err(away("answers, but the chat is not ready there")),
         }
     }
 
@@ -533,7 +545,7 @@ impl Net {
     pub async fn check_own(&self, server: &str) -> Option<String> {
         match self.call(server, "hello", server, "", None).await {
             Ok(answer) if answer["id"] == self.id.as_str() => None,
-            Ok(_) => Some("Adressen fører til en annen boks enn denne".into()),
+            Ok(_) => Some("The address leads to another box than this one".into()),
             Err(e) => Some(e.1),
         }
     }
@@ -575,7 +587,7 @@ impl Net {
         body: Value,
     ) -> Result<Value, Fail> {
         let link = app.store.lock().links.get(server).cloned();
-        let link = link.ok_or_else(|| Fail::bad("Dere er ikke koblet til huset"))?;
+        let link = link.ok_or_else(|| Fail::bad("You are not connected to that house"))?;
         let own = app.store.server();
         self.call(server, what, &own, &link.ours, Some(body)).await
     }
@@ -599,8 +611,9 @@ mod tests {
     fn pasted_codes() {
         let data = store::b64(br#"{"server":"a.no:443","name":"A","token":"t"}"#);
         let (one, two) = data.split_at(10);
-        let code = read_code(&format!("Hei! {CODE}{one}\n {two}. Hilsen A")).unwrap();
+        let code = read_code(&format!("Hi! {CODE}{one}\n {two}. Regards, A")).unwrap();
         assert_eq!(code.server, "a.no:443");
+        assert!(read_code(&format!("{NEXT_CODE}{data}.")).is_some());
         assert!(read_code("FAC-KODE1:abc").is_none());
         assert!(read_code("").is_none());
     }

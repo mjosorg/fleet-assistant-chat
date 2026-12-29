@@ -82,11 +82,7 @@ fn pick_local(login: &str, taken: &BTreeSet<&str>) -> String {
         .chars()
         .take(30)
         .collect();
-    let base = if base.is_empty() {
-        "bruker".into()
-    } else {
-        base
-    };
+    let base = if base.is_empty() { "user".into() } else { base };
     // "conduit" is the Matrix server's own user.
     let free = |name: &str| name != "conduit" && !taken.contains(name);
     if free(&base) {
@@ -128,7 +124,7 @@ impl People {
         };
         let person = connect(app, &user)
             .await
-            .map_err(|e| Fail::inside("innlogging", e))?;
+            .map_err(|e| Fail::inside("login", e))?;
         all.insert(ha_id.into(), person.clone());
         Ok(person)
     }
@@ -387,7 +383,7 @@ fn matrix(what: &'static str) -> impl Fn(matrix_sdk::Error) -> Fail {
 }
 
 fn room_name(room: &Room) -> String {
-    store::clean(&room.name().unwrap_or_else(|| "Uten navn".into()), 80)
+    store::clean(&room.name().unwrap_or_else(|| "No name".into()), 80)
 }
 
 impl Person {
@@ -417,7 +413,7 @@ impl Person {
             .ok()
             .and_then(|id| self.client.get_room(&id))
             .filter(|r| r.state() == wanted)
-            .ok_or_else(|| Fail(StatusCode::NOT_FOUND, "Du er ikke med i kanalen".into()))
+            .ok_or_else(|| Fail(StatusCode::NOT_FOUND, "You are not in the channel".into()))
     }
 
     pub async fn overview(&self, app: &App) -> Value {
@@ -470,7 +466,7 @@ impl Person {
     pub async fn create(&self, name: &str, public: bool) -> Answer {
         let name = store::clean(name, 60);
         if name.is_empty() {
-            return Err(Fail::bad("Gi kanalen et navn"));
+            return Err(Fail::bad("Give the channel a name"));
         }
         let encrypted = RoomEncryptionEventContent::with_recommended_defaults();
         let request = assign!(CreateRoom::new(), {
@@ -482,7 +478,7 @@ impl Person {
             .client
             .create_room(request)
             .await
-            .map_err(matrix("ny kanal"))?;
+            .map_err(matrix("new channel"))?;
         self.settle(room.room_id()).await;
         Ok(json!({ "id": room.room_id() }))
     }
@@ -506,13 +502,13 @@ impl Person {
     /// `from` is the connected house a public channel was found in. Empty when it is here already,
     /// or for an invitation.
     pub async fn join(&self, app: &Arc<App>, id: &str, from: &str) -> Answer {
-        let id = RoomId::parse(id).map_err(|_| Fail::bad("Ukjent kanal"))?;
+        let id = RoomId::parse(id).map_err(|_| Fail::bad("Unknown channel"))?;
         let mut via: Vec<OwnedServerName> = Vec::new();
         if !from.is_empty() {
             guests::before_join(app, from, id.as_str(), false).await?;
-            via.push(from.try_into().map_err(|_| Fail::bad("Ukjent hus"))?);
+            via.push(from.try_into().map_err(|_| Fail::bad("Unknown house"))?);
         } else if let Ok(room) = self.room(id.as_str(), RoomState::Invited) {
-            let invite = room.invite_details().await.map_err(matrix("invitasjon"))?;
+            let invite = room.invite_details().await.map_err(matrix("invitation"))?;
             let from = invite.inviter_id.server_name().as_str();
             let connected = app.store.lock().links.contains_key(from);
             if connected {
@@ -524,7 +520,7 @@ impl Person {
             eprintln!("WARNING: join: {e}");
             Fail(
                 StatusCode::BAD_GATEWAY,
-                "Fikk ikke blitt med. Er den andre boksen på nett? Prøv igjen litt senere.".into(),
+                "Could not join. Is the other box online? Try again a little later.".into(),
             )
         })?;
         self.settle(&id).await;
@@ -536,7 +532,7 @@ impl Person {
         let room = self
             .room(id, RoomState::Joined)
             .or_else(|_| self.room(id, RoomState::Invited))?;
-        room.leave().await.map_err(matrix("forlate kanalen"))?;
+        room.leave().await.map_err(matrix("leaving the channel"))?;
         self.touch();
         Ok(json!({}))
     }
@@ -545,7 +541,7 @@ impl Person {
         let text = text.trim();
         if text.is_empty() || text.chars().count() > MAX_TEXT {
             return Err(Fail::bad(format!(
-                "Meldingen må ha mellom 1 og {MAX_TEXT} tegn"
+                "The message must have between 1 and {MAX_TEXT} characters"
             )));
         }
         let room = self.room(id, RoomState::Joined)?;
@@ -556,7 +552,7 @@ impl Person {
                 .map_err(matrix("sending"))?;
             if !state.is_encrypted() {
                 return Err(Fail::bad(
-                    "Kanalen er ikke kryptert, så appen sender ikke meldinger dit",
+                    "The channel is not encrypted, so the app does not send messages there",
                 ));
             }
         }
@@ -567,23 +563,23 @@ impl Person {
     }
 
     pub async fn read(&self, id: &str, event: &str) -> Answer {
-        let event = EventId::parse(event).map_err(|_| Fail::bad("Ukjent melding"))?;
+        let event = EventId::parse(event).map_err(|_| Fail::bad("Unknown message"))?;
         self.room(id, RoomState::Joined)?
             .send_single_receipt(ReceiptType::ReadPrivate, ReceiptThread::Unthreaded, event)
             .await
-            .map_err(matrix("lest"))?;
+            .map_err(matrix("read"))?;
         Ok(json!({}))
     }
 
     pub async fn invite(&self, app: &Arc<App>, id: &str, user: &str) -> Answer {
-        let user = UserId::parse(user).map_err(|_| Fail::bad("Ukjent person"))?;
+        let user = UserId::parse(user).map_err(|_| Fail::bad("Unknown person"))?;
         let room = self.room(id, RoomState::Joined)?;
         let own = app.store.server();
         let target = user.server_name().as_str();
         if target != own {
             if stays_home(&room) {
                 return Err(Fail::bad(
-                    "Denne kanalen er bare for dette huset. Lag en ny for å ha med andre hus.",
+                    "This channel is for this house only. Make a new one to include other houses.",
                 ));
             }
             guests::before_invite(app, target, id).await?;
@@ -592,7 +588,7 @@ impl Person {
             eprintln!("WARNING: invite: {e}");
             Fail(
                 StatusCode::BAD_GATEWAY,
-                "Invitasjonen kom ikke fram. Er den andre boksen på nett?".into(),
+                "The invitation did not get through. Is the other box online?".into(),
             )
         })?;
         self.touch();
@@ -605,11 +601,11 @@ impl Person {
         let members = room
             .members(RoomMemberships::ACTIVE)
             .await
-            .map_err(matrix("medlemmer"))?;
+            .map_err(matrix("members"))?;
         let mut options = MessagesOptions::backward();
         options.limit = uint!(60);
         options.from = from;
-        let page = room.messages(options).await.map_err(matrix("meldinger"))?;
+        let page = room.messages(options).await.map_err(matrix("messages"))?;
         let mut names: BTreeMap<OwnedUserId, String> = members
             .iter()
             .map(|m| (m.user_id().to_owned(), m.name().to_string()))
@@ -637,7 +633,7 @@ impl Person {
                         Some("m.text" | "m.notice" | "m.emote") => content["body"].as_str(),
                         _ => None,
                     };
-                    json!({ "kind": "text", "text": text.unwrap_or("(Vedlegg kan ikke vises)") })
+                    json!({ "kind": "text", "attachment": text.is_none(), "text": text.unwrap_or("(Attachments cannot be shown)") })
                 }
                 "m.room.member" => {
                     let before = raw["unsigned"]["prev_content"]["membership"].as_str();
@@ -651,12 +647,12 @@ impl Person {
                     );
                     match after {
                         _ if before == after => continue,
-                        Some("join") => json!({ "kind": "event", "text": "ble med" }),
+                        Some("join") => json!({ "kind": "event", "text": "joined" }),
                         Some("leave") if raw["state_key"] == raw["sender"] => {
-                            json!({ "kind": "event", "text": "er ikke lenger med" })
+                            json!({ "kind": "event", "text": "left" })
                         }
                         Some("invite") => {
-                            json!({ "kind": "event", "text": format!("inviterte {whom}") })
+                            json!({ "kind": "event", "text": format!("invited {whom}") })
                         }
                         _ => continue,
                     }
@@ -698,7 +694,7 @@ mod tests {
         assert_eq!(pick_local("Kari", &taken), "kari2");
         assert_eq!(pick_local("Bjørn Åge", &taken), "bjornage");
         assert_eq!(pick_local("../../x", &taken), "x");
-        assert_eq!(pick_local("..", &taken), "bruker");
+        assert_eq!(pick_local("..", &taken), "user");
         assert_eq!(pick_local("conduit", &taken), "conduit2");
     }
 }

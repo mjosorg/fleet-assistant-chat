@@ -58,7 +58,7 @@ async fn who(
 ) -> Result<Response, Fail> {
     let forbidden = |why: &str| Err(Fail(StatusCode::FORBIDDEN, why.into()));
     if peer.ip() != app.store.config.ui_peer {
-        return forbidden("Åpne siden fra Home Assistant");
+        return forbidden("Open the page from Home Assistant");
     }
     let headers = request.headers();
     let text = |name: &str| {
@@ -71,11 +71,11 @@ async fn who(
         name: text("x-remote-user-display-name"),
     };
     if user.id.is_empty() {
-        return forbidden("Home Assistant sa ikke hvem som er logget inn");
+        return forbidden("Home Assistant did not say who is logged in");
     }
     // A form on another web site cannot set this header.
     if request.method() != Method::GET && !headers.contains_key("x-fac") {
-        return forbidden("Åpne siden fra Home Assistant");
+        return forbidden("Open the page from Home Assistant");
     }
     request.extensions_mut().insert(user);
     let mut response = next.run(request).await;
@@ -106,7 +106,7 @@ async fn page() -> impl IntoResponse {
 
 async fn person(app: &Arc<App>, user: &User) -> Result<Arc<chat::Person>, Fail> {
     if app.store.lock().server.is_none() {
-        return Err(Fail(StatusCode::CONFLICT, "Chatten er ikke startet".into()));
+        return Err(Fail(StatusCode::CONFLICT, "The chat is not started".into()));
     }
     app.people.get(app, &user.id, &user.login, &user.name).await
 }
@@ -183,7 +183,7 @@ async fn check(State(app): Shared) -> Answer {
         (Some(server), _) | (None, Some(Ok(server))) => server.clone(),
         _ => {
             return Err(Fail::bad(
-                "Sett ekstern adresse i appens konfigurasjon først",
+                "Set the external address in the app's configuration first",
             ));
         }
     };
@@ -194,7 +194,7 @@ async fn check(State(app): Shared) -> Answer {
 async fn start(State(app): Shared) -> Answer {
     let Some(Ok(server)) = app.store.config.address.clone() else {
         return Err(Fail::bad(
-            "Sett ekstern adresse i appens konfigurasjon først",
+            "Set the external address in the app's configuration first",
         ));
     };
     {
@@ -207,7 +207,7 @@ async fn start(State(app): Shared) -> Answer {
     }
     homeserver::start(&app)
         .await
-        .map_err(|e| Fail::inside("oppstart", e))?;
+        .map_err(|e| Fail::inside("starting", e))?;
     Ok(Json(json!({})))
 }
 
@@ -305,7 +305,9 @@ async fn code_make(State(app): Shared, Extension(user): Who) -> Answer {
     person(&app, &user).await?;
     // A code nobody can use is worse than a clear answer now.
     if let Some(why) = app.net.check_own(&app.store.server()).await {
-        return Err(Fail::bad(format!("Andre når ikke boksen din ennå. {why}")));
+        return Err(Fail::bad(format!(
+            "Others cannot reach your box yet. {why}"
+        )));
     }
     peers::make_code(&app)
 }

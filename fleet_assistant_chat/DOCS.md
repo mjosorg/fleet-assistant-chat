@@ -1,57 +1,61 @@
 # Fleet Assistant Chat
 
-Chat med dem du bor med, og med andre hus du velger å koble deg til. Meldingene ligger hos dere, ikke hos
-en sentral tjeneste.
+Chat with the people you live with, and with other houses you choose to connect to. The messages are stored in your
+own homes, not at a central service.
 
-## Kom i gang
-1. Sett **Navn på huset** og **Ekstern adresse** i appens konfigurasjon. Adressen er den du bruker til Home
-   Assistant utenfra, for eksempel `https://hjemme.eksempel.no`. Ingen porter skal åpnes.
-2. Legg inn integrasjonen, som slipper andre hus fram til appen: kopier mappen
-   `custom_components/fleet_assistant_chat` fra repoet til `/config/custom_components/`, start Home Assistant
-   på nytt, og velg **Innstillinger → Enheter og tjenester → Legg til integrasjon → Fleet Assistant Chat**.
-3. Start appen og åpne **Chat** i menyen. Siden sier fra om adressen virker. Velg **Start chatten**.
+## Getting started
+1. Set **Name of the house** and **External address** in the app's configuration. The address is the one you use for
+   Home Assistant from outside, for example `https://home.example.com`. No ports need to be opened.
+2. Add the integration, which lets other houses reach the app: copy the folder
+   `custom_components/fleet_assistant_chat` from the repository to `/config/custom_components/`, restart Home
+   Assistant, and choose **Settings → Devices & services → Add integration → Fleet Assistant Chat**.
+3. Start the app and open **Chat** in the menu. The page tells you whether the address works. Choose **Start the
+   chat**.
 
-**Adressen kan ikke byttes etterpå.** Den er en del av alle brukernavnene.
+**The address cannot be changed afterwards.** It is part of all the user names.
 
-Skal dere bare chatte i huset, kan du hoppe over punkt 2.
+If you only want to chat within the house, you can skip step 2.
 
-## Kanaler
-| | Hvem ser den | Lagring |
+The page follows the language in your Home Assistant profile: Norwegian if that is chosen, otherwise English.
+
+## Channels
+| | Who can see it | Storage |
 |---|---|---|
-| **# Offentlig** | Alle i huset, og i husene dere er koblet til, kan finne den og bli med | Kryptert, på boksen til hvert hus som er med |
-| **🔒 Privat** | Bare de som er invitert, også fra andre hus | Kryptert, på boksen til hvert hus som er med |
+| **# Public** | Everyone in the house, and in the houses you are connected to, can find it and join | Encrypted, on the box of each house that takes part |
+| **🔒 Private** | Only those who are invited, also from other houses | Encrypted, on the box of each house that takes part |
 
-Velg **Finn kanaler** for å se de offentlige kanalene. Offentlig betyr aldri åpen for internett, bare for hus
-dere selv har koblet til. Kobler dere til et nytt hus, kan også de som bor der, bli med.
+Choose **Find channels** to see the public channels. Public never means open to the internet, only to houses you have
+connected to yourselves. If you connect to a new house, the people there can join too.
 
-Den som blir med i en kanal, kan ikke lese det som ble skrevet før.
+Those who join a channel cannot read what was written before.
 
-Offentlige kanaler laget før 0.2.0 er merket «Bare dette huset». De forlater aldri boksen og er ikke kryptert.
+Public channels made before 0.2.0 are marked "This house only". They never leave the box and are not encrypted.
 
-## Koble til et annet hus
-Velg **Andre hus → Lag koblingskode** og send koden til den andre, som limer den inn hos seg. Koden virker én
-gang, i 24 timer.
+## Connecting to another house
+Choose **Other houses → Make a connection code** and send the code to the other person, who pastes it in at their end.
+The code works once, for 24 hours.
 
-**Det holder å være koblet til ett av husene i en kanal.** Når noen hos deg blir med i kanalen, går det huset god
-for dere hos de andre, og alle husene sender direkte til hverandre. De andre står da under **Andre hus** med hvem
-som gikk god for dem. De ser bare kanalene dere har sammen, ikke hvem andre som bruker chatten eller hvilke andre
-kanaler dere har. Du kan koble dem fra når som helst.
+**It is enough to be connected to one of the houses in a channel.** When someone in your house joins the channel, that
+house vouches for you to the others, and all the houses send directly to each other. The others are then listed under
+**Other houses** with who vouched for them. They only see the channels you share, not who else uses the chat or which
+other channels you have. You can disconnect them at any time.
 
-- Begge husene må ha integrasjonen og kunne nås utenfra.
-- Folk kan inviteres når de har åpnet appen én gang.
-- Er et hus uten nett, kommer meldingene fram når det er tilbake. Det kan ta noen minutter.
-- Blir et nytt hus med mens et annet er uten nett, finner de to hverandre et par minutter etter at det andre er
-  tilbake. Det som skrives i de minuttene, kan mangle hos det nye huset.
+- Both houses must have the integration and be reachable from outside.
+- People can be invited once they have opened the app.
+- If a house is offline, the messages arrive when it is back. That can take a few minutes.
+- If a new house joins while another is offline, the two find each other a couple of minutes after the other one is
+  back. What is written in those minutes may be missing in the new house.
 
-## Dette bør du vite
-- **Ingenting er med i Home Assistant-backupen.** Ryker boksen, eller avinstalleres appen, er meldinger, nøkler
-  og koblinger borte. Etter en gjenoppretting må chatten startes og husene kobles sammen på nytt.
-- **Nøklene ligger på boksen.** En som har full administratortilgang til selve boksen, kan lese meldingene.
-- **Kanalnavn, hvem som er med og når det skrives, er ikke kryptert** mellom husene. Går Home Assistant-adressen
-  din gjennom en mellomtjener, kan den som driver den, se dette, men ikke meldingene.
-- Hus du er koblet til, ser navnene på dem som bruker chatten hos deg, og kan bli med i de offentlige kanalene.
-- Et hus du er koblet til, kan slippe nye hus inn i kanaler dere har sammen. Alle i kanalen ser hvem som blir med.
-- **Alle som har appen i menyen**, kan koble til og fra andre hus.
-- Det du har sendt til et annet hus, ligger der også etter at dere har koblet fra.
-- Appen har ingen varsler på telefonen ennå. Du må åpne den for å se nye meldinger.
-- Appen bruker omtrent 170 MB minne (RAM) på en boks med fire kjerner, som en Raspberry Pi. Målt på PC.
+## Good to know
+- **Nothing is included in the Home Assistant backup.** If the box fails, or the app is uninstalled, messages, keys
+  and connections are gone. After a restore, the chat must be started and the houses connected again.
+- **The keys are on the box.** Someone with full administrator access to the box itself can read the messages.
+- **Channel names, who takes part and when something is written are not encrypted** between the houses. If your Home
+  Assistant address goes through a proxy, whoever runs it can see this, but not the messages.
+- Houses you are connected to can see the names of those who use the chat in your house, and can join the public
+  channels.
+- A house you are connected to can let new houses into channels you share. Everyone in the channel sees who joins.
+- **Everyone who has the app in their menu** can connect and disconnect other houses.
+- What you have sent to another house stays there after you have disconnected.
+- The app has no notifications on the phone yet. You must open it to see new messages.
+- The app uses about 170 MB of memory (RAM) on a box with four cores, such as a Raspberry Pi. Measured on a PC.

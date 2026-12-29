@@ -1,9 +1,15 @@
 configuration:
-  navn:
+  name:
     name: Navn på huset
     description: Navnet andre hus ser.
-  ekstern_adresse:
+  external_address:
     name: Ekstern adresse
     description: Adressen du bruker til Home Assistant utenfra, for eksempel https://hjemme.eksempel.no. Den kan ikke byttes etter at chatten er startet.
+  navn:
+    name: Navn på huset (før 0.4.0)
+    description: Brukes fortsatt hvis det nye feltet er tomt.
+  ekstern_adresse:
+    name: Ekstern adresse (før 0.4.0)
+    description: Brukes fortsatt hvis det nye feltet er tomt.
 network:
   8326/tcp: Trafikk fra andre hus. La stå tom.

@@ -1,5 +1,5 @@
 <!doctype html>
-<html lang="nb">
+<html lang="en">
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
@@ -75,31 +75,31 @@ dialog::backdrop { background: rgb(0 0 0 / .5); }
 <body>
 <div id="app">
   <aside id="side">
-    <div class="row" style="justify-content:space-between"><h1 id="title">Laster …</h1></div>
-    <p class="dim" id="offline" role="status" hidden>Får ikke kontakt. Prøver igjen …</p>
+    <div class="row" style="justify-content:space-between"><h1 id="title">Loading …</h1></div>
+    <p class="dim" id="offline" role="status" hidden>No contact. Trying again …</p>
     <div id="lists" hidden>
-      <div id="address-changed" class="box warn" hidden>Adressen i konfigurasjonen er endret, men chatten bruker fortsatt den første. Den kan ikke byttes.</div>
+      <div id="address-changed" class="box warn" hidden>The address in the configuration has been changed, but the chat still uses the first one. It cannot be replaced.</div>
       <div id="invites"></div>
-      <h2>Offentlige kanaler</h2><div id="public"></div>
-      <button class="item dim" id="find">Finn kanaler …</button>
-      <h2>Private kanaler</h2><div id="private"></div>
+      <h2>Public channels</h2><div id="public"></div>
+      <button class="item dim" id="find">Find channels …</button>
+      <h2>Private channels</h2><div id="private"></div>
       <div class="row" style="margin-top:18px">
-        <button id="new">Ny kanal</button>
-        <button class="quiet" id="houses">Andre hus</button>
+        <button id="new">New channel</button>
+        <button class="quiet" id="houses">Other houses</button>
       </div>
     </div>
   </aside>
   <section id="main">
-    <div id="empty" style="margin:auto;padding:20px;text-align:center" class="dim">Velg en kanal, eller lag en ny.</div>
+    <div id="empty" style="margin:auto;padding:20px;text-align:center" class="dim">Choose a channel, or make a new one.</div>
     <div id="room" hidden style="display:contents">
       <header id="head">
-        <button class="quiet" id="back" aria-label="Tilbake">←</button>
+        <button class="quiet" id="back" aria-label="Back">←</button>
         <div><h1 id="room-name"></h1><div class="dim" id="room-info"></div></div>
-        <button class="quiet" id="room-people">Hvem er med</button>
+        <button class="quiet" id="room-people">Members</button>
       </header>
-      <div id="log" tabindex="0" role="log" aria-label="Meldinger"></div>
+      <div id="log" tabindex="0" role="log" aria-label="Messages"></div>
       <form id="write">
-        <textarea id="text" maxlength="8000" aria-label="Melding" placeholder="Skriv en melding"></textarea>
+        <textarea id="text" maxlength="8000" aria-label="Message" placeholder="Write a message"></textarea>
         <button>Send</button>
       </form>
     </div>
@@ -110,8 +110,177 @@ dialog::backdrop { background: rgb(0 0 0 / .5); }
 
 <script>
 "use strict";
+// Home Assistant remembers the chosen language here, and the page has the same address.
+const language = (() => {
+  try { return JSON.parse(localStorage.getItem("selectedLanguage")) || navigator.language; } catch { return navigator.language; }
+})();
+const norwegian = /^(nb|nn|no)\b/i.test(language);
+const NB = {
+  "{} unread": "{} uleste",
+  "{} invites you to \"{}\"": "{} inviterer deg til «{}»",
+  "🔒 A message from {} cannot be read here. It was probably sent before you joined.": "🔒 Melding fra {} kan ikke leses her. Den ble trolig sendt før du ble med.",
+  "{} in the channel": "{} er med",
+  " (you)": " (deg)",
+  "Not answering now: {}": "Svarer ikke nå: {}",
+  "Disconnect {}? Channels you share stop working between the houses.": "Koble fra {}? Kanaler dere har sammen, slutter å virke mellom husene.",
+  "through {}": "gjennom {}",
+  "Disconnect {}? Messages between you no longer get through, not in shared channels either.": "Koble fra {}? Meldinger mellom dere kommer ikke lenger fram, heller ikke i felles kanaler.",
+  "Connected to {}. You find public channels under \"Find channels\", and you can invite each other to private ones.": "Koblet til {}. Offentlige kanaler finner dere under «Finn kanaler», og til private kan dere invitere hverandre.",
+  "The address {} becomes part of all the user names and can never be changed. Is it right?": "Adressen {} blir en del av alle brukernavnene og kan aldri byttes. Er den riktig?",
+  "Others cannot reach the box yet: {}. You can start and chat within the house anyway, but the address must be right.": "Andre når ikke boksen ennå: {}. Du kan starte og chatte i huset likevel, men adressen må være riktig.",
+  "this house only": "bare dette huset",
+  "answers": "svarer",
+  "not answering now": "svarer ikke nå",
+  "Cannot reach the app.": "Får ikke kontakt med appen.",
+  "The app does not answer. Try again.": "Appen svarer ikke. Prøv igjen.",
+  "Cancel": "Avbryt",
+  "You are not in any.": "Du er ikke med i noen.",
+  "Join": "Bli med",
+  "No thanks": "Nei takk",
+  "Private and encrypted": "Privat og kryptert",
+  "This house only": "Bare dette huset",
+  "Public for the connected houses. Encrypted": "Offentlig for husene som er koblet sammen. Kryptert",
+  "Show older": "Vis eldre",
+  "No messages yet.": "Ingen meldinger ennå.",
+  "New channel": "Ny kanal",
+  "Name": "Navn",
+  "🔒 Private": "🔒 Privat",
+  "Only those who are invited, also from other houses. The messages are encrypted.": "Bare de som blir invitert, også fra andre hus. Meldingene er kryptert.",
+  "# Public": "# Offentlig",
+  "Everyone in the house, and in the houses you are connected to, can find the channel and join. The messages are encrypted.": "Alle i huset, og i husene dere er koblet til, kan finne kanalen og bli med. Meldingene er kryptert.",
+  "Make the channel": "Lag kanalen",
+  "Public channels": "Offentlige kanaler",
+  "You see what is written after you joined.": "Du ser det som skrives etter at du ble med.",
+  "There are no more.": "Det er ingen flere.",
+  "Close": "Lukk",
+  "Finding who you can invite …": "Henter hvem du kan invitere …",
+  "Members": "Hvem er med",
+  "Invited": "Invitert",
+  "Invite": "Inviter",
+  "Leave the channel": "Forlat kanalen",
+  "Leave the channel? You can join again later.": "Forlate kanalen? Du kan bli med igjen senere.",
+  "Leave the channel? You must be invited again to get back in.": "Forlate kanalen? Du må inviteres på nytt for å komme inn igjen.",
+  "Leave": "Forlat",
+  "Nobody else to invite. People show up here once they have opened the app.": "Ingen flere å invitere. Folk dukker opp her når de har åpnet appen én gang.",
+  "Other houses": "Andre hus",
+  "Connected": "Koblet til",
+  "Disconnect": "Koble fra",
+  "None yet.": "Ingen ennå.",
+  "In shared channels": "Med i felles kanaler",
+  "A house you are connected to has vouched for these. They only see the channels you share.": "Et hus du er koblet til, har gått god for disse. De ser bare kanalene dere har sammen.",
+  "Add a house": "Legg til et hus",
+  "One of you makes a code, and the other pastes it in. Doing it once is enough.": "Én av dere lager en kode, og den andre limer den inn. Det holder å gjøre det én gang.",
+  "Make a connection code": "Lag koblingskode",
+  "Connection code": "Koblingskode",
+  "Send the code to the other person. It works once, for 24 hours. Whoever has the code can connect to your house, and will then also find your public channels.": "Send koden til den andre. Den virker én gang, i 24 timer. Den som har koden, kan koble seg til huset ditt, og finner da også de offentlige kanalene deres.",
+  "Copy": "Kopier",
+  "Copied": "Kopiert",
+  "Withdraw": "Trekk tilbake",
+  "Did you get a code?": "Har du fått en kode?",
+  "Connect": "Koble til",
+  "Good to know": "Greit å vite",
+  "It is enough to be connected to one of the houses in a channel. The other houses in that channel are then let in too, and you get their messages. Houses you are connected to see the names of those who use the chat here, and can join the public channels.": "Det holder å være koblet til ett av husene i en kanal. Da slipper også de andre husene i den kanalen inn, og dere får meldingene deres. Hus du er koblet til, ser navnene på dem som bruker chatten her, og kan bli med i de offentlige kanalene.",
+  "Everyone in the house who has the app in their menu can connect and disconnect.": "Alle i huset som har appen i menyen, kan koble til og fra.",
+  "The messages are not included in the Home Assistant backup. If the box fails, or the app is uninstalled, they are gone.": "Meldingene er ikke med i Home Assistant-backupen. Ryker boksen, eller avinstalleres appen, er de borte.",
+  "Start the chat": "Start chatten",
+  "Yes, start": "Ja, start",
+  "Starting …": "Starter …",
+  "Getting started": "Kom i gang",
+  "The chat gets the address ": "Chatten får adressen ",
+  "This must be the address you use for Home Assistant from outside. It cannot be changed later.": "Dette må være adressen du bruker til Home Assistant utenfra. Den kan ikke endres senere.",
+  "Set \"External address\" in the app's configuration, and restart the app.": "Sett «Ekstern adresse» i appens konfigurasjon, og start appen på nytt.",
+  "Checking whether the address works …": "Sjekker om adressen virker …",
+  "✓ The address works.": "✓ Adressen virker.",
+  "Someone": "Noen",
+  "Loading …": "Laster …",
+  "No contact. Trying again …": "Får ikke kontakt. Prøver igjen …",
+  "The address in the configuration has been changed, but the chat still uses the first one. It cannot be replaced.": "Adressen i konfigurasjonen er endret, men chatten bruker fortsatt den første. Den kan ikke byttes.",
+  "Find channels …": "Finn kanaler …",
+  "Private channels": "Private kanaler",
+  "Choose a channel, or make a new one.": "Velg en kanal, eller lag en ny.",
+  "Back": "Tilbake",
+  "Messages": "Meldinger",
+  "Message": "Melding",
+  "Write a message": "Skriv en melding",
+  "That did not work ({}). Try again.": "Det gikk ikke ({}). Prøv igjen.",
+  "The external address must look like this: https://home.example.com": "Ekstern adresse må se slik ut: https://hjemme.eksempel.no",
+  "The external address must be an ordinary name on port 443, without a port number": "Ekstern adresse må være et vanlig navn på port 443, uten portnummer",
+  "saving": "lagring",
+  "Open the page from Home Assistant": "Åpne siden fra Home Assistant",
+  "Home Assistant did not say who is logged in": "Home Assistant sa ikke hvem som er logget inn",
+  "The chat is not started": "Chatten er ikke startet",
+  "Set the external address in the app's configuration first": "Sett ekstern adresse i appens konfigurasjon først",
+  "starting": "oppstart",
+  "Others cannot reach your box yet. {}": "Andre når ikke boksen din ennå. {}",
+  "The channel no longer exists": "Kanalen finnes ikke lenger",
+  "{} does not let {} in. Either the app must be updated there, or the houses have been disconnected from each other.": "{} slipper ikke inn {}. Enten må appen oppdateres der, eller så er husene koblet fra hverandre.",
+  "{} must update the chat app first": "{} må oppdatere chat-appen først",
+  "A house you have disconnected is in the channel. Connect again with a new code first.": "Et hus dere har koblet fra, er med i kanalen. Koble dere sammen igjen med en ny kode først.",
+  "You are not connected to that house": "Dere er ikke koblet til huset",
+  "No access": "Ingen tilgang",
+  "The code has been used, withdrawn or is too old. Ask for a new one.": "Koden er brukt, trukket tilbake eller for gammel. Be om en ny.",
+  "Invalid address": "Ugyldig adresse",
+  "The other box got no answer from yours: {}": "Den andre boksen fikk ikke svar fra din: {}",
+  "No name": "Uten navn",
+  "code": "kode",
+  "connection": "kobling",
+  "This is not a complete connection code. Copy all of it and try again.": "Dette er ikke en hel koblingskode. Kopier alt og prøv igjen.",
+  "This is your own code. It is meant for the other house.": "Koden er din egen. Den skal brukes hos den andre.",
+  "Unexpected answer from the other house": "Uventet svar fra den andre",
+  "{} does not answer. Is the box online, and is the address right?": "{} svarer ikke. Er boksen på nett, og er adressen riktig?",
+  "{} gave an unexpected answer": "{} svarte noe uventet",
+  "{} answers, but does not let the chat through. Is the integration added there?": "{} svarer, men slipper ikke chatten gjennom. Er integrasjonen lagt inn der?",
+  "{} answers, but the chat is not ready there": "{} svarer, men chatten er ikke klar der",
+  "The address leads to another box than this one": "Adressen fører til en annen boks enn denne",
+  "login": "innlogging",
+  "You are not in the channel": "Du er ikke med i kanalen",
+  "Give the channel a name": "Gi kanalen et navn",
+  "new channel": "ny kanal",
+  "Unknown channel": "Ukjent kanal",
+  "Unknown house": "Ukjent hus",
+  "invitation": "invitasjon",
+  "Could not join. Is the other box online? Try again a little later.": "Fikk ikke blitt med. Er den andre boksen på nett? Prøv igjen litt senere.",
+  "leaving the channel": "forlate kanalen",
+  "The message must have between 1 and {} characters": "Meldingen må ha mellom 1 og {} tegn",
+  "The channel is not encrypted, so the app does not send messages there": "Kanalen er ikke kryptert, så appen sender ikke meldinger dit",
+  "Unknown message": "Ukjent melding",
+  "read": "lest",
+  "Unknown person": "Ukjent person",
+  "This channel is for this house only. Make a new one to include other houses.": "Denne kanalen er bare for dette huset. Lag en ny for å ha med andre hus.",
+  "The invitation did not get through. Is the other box online?": "Invitasjonen kom ikke fram. Er den andre boksen på nett?",
+  "members": "medlemmer",
+  "messages": "meldinger",
+  "joined": "ble med",
+  "left": "er ikke lenger med",
+  "invited {}": "inviterte {}",
+  "(Attachments cannot be shown)": "(Vedlegg kan ikke vises)",
+};
+/** The text in the user's language, with {} filled in. */
+function t(text, ...values) {
+  return ((norwegian && NB[text]) || text).replace(/\{\}/g, () => values.shift());
+}
+/** The same for a finished text from the app, which can have others inside. Unknown text is shown as it is. */
+function tr(text) {
+  if (!norwegian || !text) return text;
+  if (NB[text]) return NB[text];
+  for (const known in NB) {
+    if (!known.includes("{}")) continue;
+    const parts = known.split("{}").map((p) => p.replace(/[.*+?^${}()|[\]\\]/g, "\\$&"));
+    const found = text.match(new RegExp("^" + parts.join("(.+?)") + "$", "s"));
+    if (found) return t(known, ...found.slice(1).map(tr));
+  }
+  return text;
+}
 const $ = (id) => document.getElementById(id);
 let state = null, open = null, older = [], shown = "", lastRead = null, view = "empty", drawing = 0;
+
+if (norwegian) {
+  document.documentElement.lang = "nb";
+  const texts = document.createTreeWalker(document.body, NodeFilter.SHOW_TEXT);
+  while (texts.nextNode()) if (NB[texts.currentNode.data]) texts.currentNode.data = NB[texts.currentNode.data];
+  for (const name of ["aria-label", "placeholder"])
+    for (const e of document.querySelectorAll(`[${name}]`)) e.setAttribute(name, tr(e.getAttribute(name)));
+}
 
 // All text from other people goes in as text, never as HTML.
 function el(tag, props = {}, ...children) {
@@ -130,10 +299,10 @@ async function api(method, path, body) {
       body: body && JSON.stringify(body),
     });
   } catch {
-    throw new Error("Får ikke kontakt med appen.");
+    throw new Error(t("Cannot reach the app."));
   }
   const data = await answer.json().catch(() => null);
-  if (!answer.ok || data === null) throw new Error(data?.error || "Appen svarer ikke. Prøv igjen.");
+  if (!answer.ok || data === null) throw new Error(tr(data?.error) || t("The app does not answer. Try again."));
   return data;
 }
 const roomName = (r) => (r.public ? "# " : "🔒 ") + r.name + (r.public && r.house ? " · " + r.house : "");
@@ -147,7 +316,7 @@ const close = () => $("dialog").close();
 const tell = (text) => ask(el("p", { textContent: text }), button("OK", close));
 function confirmed(text, yes, action) {
   ask(el("p", { textContent: text }),
-    el("div", { className: "row" }, button(yes, () => { close(); action(); }, "danger"), button("Avbryt", close, "quiet")));
+    el("div", { className: "row" }, button(yes, () => { close(); action(); }, "danger"), button(t("Cancel"), close, "quiet")));
 }
 /** Runs something slow from a button: no double clicks, and errors are shown. */
 async function busy(target, work) {
@@ -174,34 +343,34 @@ async function refresh() {
   const list = (rooms) => rooms.map((r) => {
     const b = button("", () => openRoom(r.id), "item");
     b.append(el("span", { textContent: roomName(r) }));
-    if (r.unread && r.id !== open) b.append(el("span", { className: "count", textContent: r.unread, ariaLabel: r.unread + " uleste" }));
+    if (r.unread && r.id !== open) b.append(el("span", { className: "count", textContent: r.unread, ariaLabel: t("{} unread", r.unread) }));
     if (r.id === open) b.setAttribute("aria-current", "true");
     return b;
   });
   const none = (text) => [el("p", { className: "dim", textContent: text })];
   const pub = state.rooms.filter((r) => r.public), priv = state.rooms.filter((r) => !r.public);
-  $("public").replaceChildren(...(pub.length ? list(pub) : none("Du er ikke med i noen.")));
-  $("private").replaceChildren(...(priv.length ? list(priv) : none("Du er ikke med i noen.")));
+  $("public").replaceChildren(...(pub.length ? list(pub) : none(t("You are not in any."))));
+  $("private").replaceChildren(...(priv.length ? list(priv) : none(t("You are not in any."))));
   $("invites").replaceChildren(...state.invites.map((i) => el("div", { className: "box" },
-    el("p", { textContent: `${i.by || "Noen"}${i.house ? " (" + i.house + ")" : ""} inviterer deg til «${i.name}»` }),
+    el("p", { textContent: t("{} invites you to \"{}\"", (i.by || t("Someone")) + (i.house ? " (" + i.house + ")" : ""), i.name) }),
     el("div", { className: "row" },
-      button("Bli med", (e) => busy(e.target, async () => { await api("POST", roomPath(i.id, "/join"), { text: "" }); await refresh(); openRoom(i.id); })),
-      button("Nei takk", (e) => busy(e.target, async () => { await api("DELETE", roomPath(i.id)); await refresh(); }), "quiet")))));
+      button(t("Join"), (e) => busy(e.target, async () => { await api("POST", roomPath(i.id, "/join"), { text: "" }); await refresh(); openRoom(i.id); })),
+      button(t("No thanks"), (e) => busy(e.target, async () => { await api("DELETE", roomPath(i.id)); await refresh(); }), "quiet")))));
   if (open && !state.rooms.some((r) => r.id === open)) { open = null; show("empty"); }
   if (open && view === "room") await drawRoom();
 }
 
 const time = (t) => {
   const d = new Date(t), today = new Date().toDateString() === d.toDateString();
-  return d.toLocaleString("nb-NO", today ? { timeStyle: "short" } : { dateStyle: "medium", timeStyle: "short" });
+  return d.toLocaleString(norwegian ? "nb-NO" : undefined, today ? { timeStyle: "short" } : { dateStyle: "medium", timeStyle: "short" });
 };
 function line(m) {
   const who = m.name + (m.house ? " · " + m.house : "");
-  if (m.kind === "event") return el("div", { className: "event", textContent: `${who} ${m.text}` });
-  if (m.kind === "locked") return el("div", { className: "event", textContent: `🔒 Melding fra ${who} kan ikke leses her. Den ble trolig sendt før du ble med.` });
+  if (m.kind === "event") return el("div", { className: "event", textContent: `${who} ${tr(m.text)}` });
+  if (m.kind === "locked") return el("div", { className: "event", textContent: t("🔒 A message from {} cannot be read here. It was probably sent before you joined.", who) });
   return el("div", { className: "msg" + (m.mine ? " mine" : "") },
     m.mine ? null : el("div", { className: "who", textContent: who }),
-    el("div", { className: "text", textContent: m.text }),
+    el("div", { className: "text", textContent: m.attachment ? tr(m.text) : m.text }),
     el("div", { className: "time", textContent: time(m.at) }));
 }
 
@@ -210,7 +379,7 @@ async function openRoom(id) {
   open = id;
   const room = state.rooms.find((r) => r.id === id);
   $("room-name").textContent = room ? roomName(room) : "";
-  $("room-info").textContent = !room?.public ? "Privat og kryptert" : room.home ? "Bare dette huset" : "Offentlig for husene som er koblet sammen. Kryptert";
+  $("room-info").textContent = !room?.public ? t("Private and encrypted") : room.home ? t("This house only") : t("Public for the connected houses. Encrypted");
   show("room");
   try { await refresh(); } catch (e) { tell(e.message); }
   if (matchMedia("(min-width: 721px)").matches) $("text").focus();
@@ -241,8 +410,8 @@ function drawLog(keep) {
   const log = $("log"), first = !shown, height = log.scrollHeight;
   const low = log.scrollHeight - log.scrollTop - log.clientHeight < 80;
   shown = now;
-  log.replaceChildren(next ? el("p", { style: "text-align:center" }, button("Vis eldre", showOlder, "quiet")) : "", ...all.map(line));
-  if (!all.some((m) => m.kind === "text")) log.append(el("p", { className: "event", textContent: "Ingen meldinger ennå." }));
+  log.replaceChildren(next ? el("p", { style: "text-align:center" }, button(t("Show older"), showOlder, "quiet")) : "", ...all.map(line));
+  if (!all.some((m) => m.kind === "text")) log.append(el("p", { className: "event", textContent: t("No messages yet.") }));
   if (keep) log.scrollTop += log.scrollHeight - height;
   else if (first || low || all.at(-1)?.mine) log.scrollTop = log.scrollHeight;
 }
@@ -278,11 +447,11 @@ $("new").onclick = () => {
     el("input", { type: "radio", name: "kind", value, checked }), " ", el("strong", { textContent: title }),
     el("div", { className: "dim", textContent: text }));
   const form = el("form", {},
-    el("h3", { textContent: "Ny kanal" }),
-    el("label", { className: "label", htmlFor: "new-name", textContent: "Navn" }), name, el("p"),
-    pick("private", "🔒 Privat", "Bare de som blir invitert, også fra andre hus. Meldingene er kryptert.", true),
-    pick("public", "# Offentlig", "Alle i huset, og i husene dere er koblet til, kan finne kanalen og bli med. Meldingene er kryptert.", false),
-    el("div", { className: "row" }, el("button", { textContent: "Lag kanalen" }), button("Avbryt", close, "quiet")));
+    el("h3", { textContent: t("New channel") }),
+    el("label", { className: "label", htmlFor: "new-name", textContent: t("Name") }), name, el("p"),
+    pick("private", t("🔒 Private"), t("Only those who are invited, also from other houses. The messages are encrypted."), true),
+    pick("public", t("# Public"), t("Everyone in the house, and in the houses you are connected to, can find the channel and join. The messages are encrypted."), false),
+    el("div", { className: "row" }, el("button", { textContent: t("Make the channel") }), button(t("Cancel"), close, "quiet")));
   form.onsubmit = (e) => {
     e.preventDefault();
     busy(e.submitter, async () => {
@@ -296,25 +465,25 @@ $("new").onclick = () => {
 
 $("find").onclick = (e) => busy(e.target, async () => {
   const rooms = await api("GET", "public");
-  ask(el("h3", { textContent: "Offentlige kanaler" }),
-    el("p", { className: "dim", textContent: "Du ser det som skrives etter at du ble med." }),
+  ask(el("h3", { textContent: t("Public channels") }),
+    el("p", { className: "dim", textContent: t("You see what is written after you joined.") }),
     ...(rooms.length ? rooms.map((r) => el("div", { className: "link" },
-      el("div", {}, el("strong", { textContent: "# " + r.name }), el("div", { className: "dim", textContent: (r.house ?? state.name) + " · " + (r.home ? "bare dette huset · " : "") + r.members + " er med" })),
-      button("Bli med", (ev) => busy(ev.target, async () => { await api("POST", roomPath(r.id, "/join"), { text: r.from ?? "" }); close(); await refresh(); await openRoom(r.id); }))))
-      : [el("p", { textContent: "Det er ingen flere." })]),
-    button("Lukk", close, "quiet"));
+      el("div", {}, el("strong", { textContent: "# " + r.name }), el("div", { className: "dim", textContent: (r.house ?? state.name) + " · " + (r.home ? t("this house only") + " · " : "") + t("{} in the channel", r.members) })),
+      button(t("Join"), (ev) => busy(ev.target, async () => { await api("POST", roomPath(r.id, "/join"), { text: r.from ?? "" }); close(); await refresh(); await openRoom(r.id); }))))
+      : [el("p", { textContent: t("There are no more.") })]),
+    button(t("Close"), close, "quiet"));
 });
 
 $("room-people").onclick = (e) => busy(e.target, async () => {
   const id = open, { public: isPublic, home } = state.rooms.find((r) => r.id === id) ?? {};
   const members = room.members;
   const label = (p) => p.name + (p.house ? " · " + p.house : "");
-  const invite = el("div", {}, el("p", { className: "dim", textContent: "Henter hvem du kan invitere …" }));
-  ask(el("h3", { textContent: "Hvem er med" }),
-    ...members.map((m) => el("div", { className: "link", title: m.id }, el("span", { textContent: label(m) + (m.id === state.me ? " (deg)" : "") }), m.invited ? el("span", { className: "dim", textContent: "Invitert" }) : null)),
-    el("h3", { textContent: "Inviter", style: "margin-top:16px" }), invite,
-    el("div", { className: "row", style: "margin-top:16px" }, button("Lukk", close, "quiet"),
-      button("Forlat kanalen", () => confirmed(isPublic ? "Forlate kanalen? Du kan bli med igjen senere." : "Forlate kanalen? Du må inviteres på nytt for å komme inn igjen.", "Forlat", () => busy(null, async () => {
+  const invite = el("div", {}, el("p", { className: "dim", textContent: t("Finding who you can invite …") }));
+  ask(el("h3", { textContent: t("Members") }),
+    ...members.map((m) => el("div", { className: "link", title: m.id }, el("span", { textContent: label(m) + (m.id === state.me ? t(" (you)") : "") }), m.invited ? el("span", { className: "dim", textContent: t("Invited") }) : null)),
+    el("h3", { textContent: t("Invite"), style: "margin-top:16px" }), invite,
+    el("div", { className: "row", style: "margin-top:16px" }, button(t("Close"), close, "quiet"),
+      button(t("Leave the channel"), () => confirmed(isPublic ? t("Leave the channel? You can join again later.") : t("Leave the channel? You must be invited again to get back in."), t("Leave"), () => busy(null, async () => {
         await api("DELETE", roomPath(id)); open = null; show("empty"); await refresh();
       })), "danger")));
   const all = await api("GET", "people");
@@ -322,49 +491,49 @@ $("room-people").onclick = (e) => busy(e.target, async () => {
   const can = all.people.filter((p) => (!home || !p.house) && !members.some((m) => m.id === p.id));
   invite.replaceChildren(
     ...can.map((p) => el("div", { className: "link", title: p.id }, el("span", { textContent: label(p) }),
-      button("Inviter", (ev) => busy(ev.target, async () => {
-        await api("POST", roomPath(id, "/invite"), { text: p.id }); ev.target.replaceWith(el("span", { className: "dim", textContent: "Invitert" }));
+      button(t("Invite"), (ev) => busy(ev.target, async () => {
+        await api("POST", roomPath(id, "/invite"), { text: p.id }); ev.target.replaceWith(el("span", { className: "dim", textContent: t("Invited") }));
       }), "quiet"))),
-    can.length ? "" : el("p", { className: "dim", textContent: "Ingen flere å invitere. Folk dukker opp her når de har åpnet appen én gang." }),
-    home || !missing.length ? "" : el("p", { className: "dim", textContent: "Svarer ikke nå: " + missing.map((l) => l.name).join(", ") }));
+    can.length ? "" : el("p", { className: "dim", textContent: t("Nobody else to invite. People show up here once they have opened the app.") }),
+    home || !missing.length ? "" : el("p", { className: "dim", textContent: t("Not answering now: {}", missing.map((l) => l.name).join(", ")) }));
 });
 
 function drawHouses(online) {
   const input = el("textarea", { className: "code", id: "code-in", spellcheck: false, autocomplete: "off" });
   const output = el("div");
   $("page-in").replaceChildren(
-    el("div", { className: "row", style: "margin-bottom:12px" }, button("←", () => { open ? show("room") : show("empty"); }, "quiet"), el("h1", { textContent: "Andre hus" })),
-    el("section", { className: "box" }, el("h3", { textContent: "Koblet til" }),
+    el("div", { className: "row", style: "margin-bottom:12px" }, button("←", () => { open ? show("room") : show("empty"); }, "quiet"), el("h1", { textContent: t("Other houses") })),
+    el("section", { className: "box" }, el("h3", { textContent: t("Connected") }),
       ...(state.links.length ? state.links.map((l) => el("div", { className: "link" },
-        el("div", {}, el("strong", { textContent: l.name }), el("div", { className: "dim", textContent: l.address + (online ? (online.includes(l.server) ? " · svarer" : " · svarer ikke nå") : "") })),
-        button("Koble fra", () => confirmed(`Koble fra ${l.name}? Kanaler dere har sammen, slutter å virke mellom husene.`, "Koble fra", () => busy(null, async () => {
+        el("div", {}, el("strong", { textContent: l.name }), el("div", { className: "dim", textContent: l.address + (online ? (online.includes(l.server) ? " · " + t("answers") : " · " + t("not answering now")) : "") })),
+        button(t("Disconnect"), () => confirmed(t("Disconnect {}? Channels you share stop working between the houses.", l.name), t("Disconnect"), () => busy(null, async () => {
           await api("DELETE", "links/" + encodeURIComponent(l.server)); await refresh(); drawHouses();
         })), "danger")))
-        : [el("p", { className: "dim", textContent: "Ingen ennå." })]),
-      ...(state.guests.length ? [el("h3", { textContent: "Med i felles kanaler", style: "margin-top:16px" }),
-        el("p", { className: "dim", textContent: "Et hus du er koblet til, har gått god for disse. De ser bare kanalene dere har sammen." }),
+        : [el("p", { className: "dim", textContent: t("None yet.") })]),
+      ...(state.guests.length ? [el("h3", { textContent: t("In shared channels"), style: "margin-top:16px" }),
+        el("p", { className: "dim", textContent: t("A house you are connected to has vouched for these. They only see the channels you share.") }),
         ...state.guests.map((g) => el("div", { className: "link" },
-          el("div", {}, el("strong", { textContent: g.name }), el("div", { className: "dim", textContent: g.address + (g.via ? " · gjennom " + g.via : "") })),
-          button("Koble fra", () => confirmed(`Koble fra ${g.name}? Meldinger mellom dere kommer ikke lenger fram, heller ikke i felles kanaler.`, "Koble fra", () => busy(null, async () => {
+          el("div", {}, el("strong", { textContent: g.name }), el("div", { className: "dim", textContent: g.address + (g.via ? " · " + t("through {}", g.via) : "") })),
+          button(t("Disconnect"), () => confirmed(t("Disconnect {}? Messages between you no longer get through, not in shared channels either.", g.name), t("Disconnect"), () => busy(null, async () => {
             await api("DELETE", "links/" + encodeURIComponent(g.server)); await refresh(); drawHouses();
           })), "danger")))] : [])),
-    el("section", { className: "box" }, el("h3", { textContent: "Legg til et hus" }),
-      el("p", { textContent: "Én av dere lager en kode, og den andre limer den inn. Det holder å gjøre det én gang." }),
-      button("Lag koblingskode", (e) => busy(e.target, async () => {
+    el("section", { className: "box" }, el("h3", { textContent: t("Add a house") }),
+      el("p", { textContent: t("One of you makes a code, and the other pastes it in. Doing it once is enough.") }),
+      button(t("Make a connection code"), (e) => busy(e.target, async () => {
         const made = await api("POST", "code");
-        const text = el("textarea", { className: "code", readOnly: true, value: made.code, ariaLabel: "Koblingskode" });
-        output.replaceChildren(el("p", { className: "dim", style: "margin-top:12px", textContent: "Send koden til den andre. Den virker én gang, i 24 timer. Den som har koden, kan koble seg til huset ditt, og finner da også de offentlige kanalene deres." }), text,
-          el("div", { className: "row" }, button("Kopier", async (ev) => { text.select(); try { await navigator.clipboard.writeText(text.value); } catch { document.execCommand("copy"); } ev.target.textContent = "Kopiert"; }, "quiet"),
-            button("Trekk tilbake", (ev) => busy(ev.target, async () => { await api("DELETE", "code"); output.replaceChildren(); }), "danger")));
+        const text = el("textarea", { className: "code", readOnly: true, value: made.code, ariaLabel: t("Connection code") });
+        output.replaceChildren(el("p", { className: "dim", style: "margin-top:12px", textContent: t("Send the code to the other person. It works once, for 24 hours. Whoever has the code can connect to your house, and will then also find your public channels.") }), text,
+          el("div", { className: "row" }, button(t("Copy"), async (ev) => { text.select(); try { await navigator.clipboard.writeText(text.value); } catch { document.execCommand("copy"); } ev.target.textContent = t("Copied"); }, "quiet"),
+            button(t("Withdraw"), (ev) => busy(ev.target, async () => { await api("DELETE", "code"); output.replaceChildren(); }), "danger")));
       })), output,
-      el("label", { className: "label", htmlFor: "code-in", style: "margin-top:16px", textContent: "Har du fått en kode?" }), input,
-      button("Koble til", (e) => busy(e.target, async () => {
-        const made = await api("POST", "links", { text: input.value }); await refresh(); drawHouses(); tell(`Koblet til ${made.name}. Offentlige kanaler finner dere under «Finn kanaler», og til private kan dere invitere hverandre.`);
+      el("label", { className: "label", htmlFor: "code-in", style: "margin-top:16px", textContent: t("Did you get a code?") }), input,
+      button(t("Connect"), (e) => busy(e.target, async () => {
+        const made = await api("POST", "links", { text: input.value }); await refresh(); drawHouses(); tell(t("Connected to {}. You find public channels under \"Find channels\", and you can invite each other to private ones.", made.name));
       }))),
-    el("section", { className: "box" }, el("h3", { textContent: "Greit å vite" }),
-      el("p", { textContent: "Det holder å være koblet til ett av husene i en kanal. Da slipper også de andre husene i den kanalen inn, og dere får meldingene deres. Hus du er koblet til, ser navnene på dem som bruker chatten her, og kan bli med i de offentlige kanalene." }),
-      el("p", { textContent: "Alle i huset som har appen i menyen, kan koble til og fra." }),
-      el("p", { textContent: "Meldingene er ikke med i Home Assistant-backupen. Ryker boksen, eller avinstalleres appen, er de borte." })));
+    el("section", { className: "box" }, el("h3", { textContent: t("Good to know") }),
+      el("p", { textContent: t("It is enough to be connected to one of the houses in a channel. The other houses in that channel are then let in too, and you get their messages. Houses you are connected to see the names of those who use the chat here, and can join the public channels.") }),
+      el("p", { textContent: t("Everyone in the house who has the app in their menu can connect and disconnect.") }),
+      el("p", { textContent: t("The messages are not included in the Home Assistant backup. If the box fails, or the app is uninstalled, they are gone.") })));
 }
 $("houses").onclick = () => {
   drawHouses(); show("page");
@@ -373,21 +542,21 @@ $("houses").onclick = () => {
 
 function drawStart() {
   const result = el("p", { className: "dim", role: "status" });
-  const start = button("Start chatten", () => confirmed(`Adressen ${state.address} blir en del av alle brukernavnene og kan aldri byttes. Er den riktig?`, "Ja, start", () => busy(start, async () => {
-    result.textContent = "Starter …"; await api("POST", "start"); show("empty"); await refresh(); loop();
+  const start = button(t("Start the chat"), () => confirmed(t("The address {} becomes part of all the user names and can never be changed. Is it right?", state.address), t("Yes, start"), () => busy(start, async () => {
+    result.textContent = t("Starting …"); await api("POST", "start"); show("empty"); await refresh(); loop();
   })));
-  $("page-in").replaceChildren(el("section", { className: "box" }, el("h3", { textContent: "Kom i gang" }),
+  $("page-in").replaceChildren(el("section", { className: "box" }, el("h3", { textContent: t("Getting started") }),
     ...(state.address
-      ? [el("p", {}, "Chatten får adressen ", el("strong", { textContent: state.address }), "."),
-         el("p", { textContent: "Dette må være adressen du bruker til Home Assistant utenfra. Den kan ikke endres senere." }), result, start]
-      : [el("p", { textContent: state.problem || "Sett «Ekstern adresse» i appens konfigurasjon, og start appen på nytt." })])));
+      ? [el("p", {}, t("The chat gets the address "), el("strong", { textContent: state.address }), "."),
+         el("p", { textContent: t("This must be the address you use for Home Assistant from outside. It cannot be changed later.") }), result, start]
+      : [el("p", { textContent: tr(state.problem) || t("Set \"External address\" in the app's configuration, and restart the app.") })])));
   show("page");
   if (state.address) {
-    result.textContent = "Sjekker om adressen virker …";
+    result.textContent = t("Checking whether the address works …");
     api("GET", "check").then((c) => {
       result.textContent = c.problem
-        ? `Andre når ikke boksen ennå: ${c.problem} Du kan starte og chatte i huset likevel, men adressen må være riktig.`
-        : "✓ Adressen virker.";
+        ? t("Others cannot reach the box yet: {}. You can start and chat within the house anyway, but the address must be right.", tr(c.problem).replace(/\.$/, ""))
+        : t("✓ The address works.");
     }).catch((e) => { result.textContent = e.message; });
   }
 }

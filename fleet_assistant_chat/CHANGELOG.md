@@ -1,25 +1,32 @@
 # Changelog
 
+## 0.4.0
+- The app, its documentation and its messages are now in English. The page is shown in Norwegian when Home
+  Assistant or the browser is set to Norwegian
+- The settings are now called `name` and `external_address`. What you have already filled in keeps working, so
+  nothing needs to be changed
+- The integration is unchanged
+
 ## 0.3.0
-- Et nytt hus trenger bare å koble seg til ett av husene i en kanal. Det huset går god for det nye hos de andre
-- Hus som er med på den måten, står under **Andre hus** med hvem som gikk god for dem, og kan kobles fra. De ser
-  bare kanalene dere har sammen
-- Et hus dere har koblet fra selv, slipper ikke inn igjen uten en ny kode
-- Alle husene i kanalen må ha 0.3.0 før et nytt hus kan bli med på denne måten. Integrasjonen er uendret
-- Fjernet en ufarlig feilmelding om 127.0.0.1 i loggen
+- A new house only needs to connect to one of the houses in a channel. That house vouches for it to the others
+- Houses that take part this way are listed under **Other houses** with who vouched for them, and can be
+  disconnected. They only see the channels you share
+- A house you have disconnected yourself does not get back in without a new code
+- All houses in the channel must have 0.3.0 before a new house can join this way. The integration is unchanged
+- Removed a harmless error about 127.0.0.1 from the log
 
 ## 0.2.0
-- Offentlige kanaler gjelder nå på tvers: alle i huset, og i husene dere er koblet til, kan finne dem og bli med
-  uten invitasjon. Begge husene må ha 0.2.0
-- Offentlige kanaler er nå kryptert. Den som blir med, ser det som skrives etterpå
-- Offentlige kanaler fra før virker som før, men bare i huset. Lag en ny for å ha med andre hus
-- Integrasjonen er uendret
+- Public channels now work across houses: everyone in the house, and in the houses you are connected to, can find
+  them and join without an invitation. Both houses must have 0.2.0
+- Public channels are now encrypted. Those who join see what is written afterwards
+- Existing public channels work as before, but only in the house. Make a new one to include other houses
+- The integration is unchanged
 
 ## 0.1.1
-- Bruker mindre minne: rundt 170 MB i stedet for 200 på en boks med fire kjerner
+- Uses less memory: about 170 MB instead of 200 on a box with four cores
 
 ## 0.1.0
-Første utgave.
-- Offentlige kanaler for alle i huset, og private, krypterte kanaler, også med andre hus
-- Koble til andre hus med en engangskode
-- Egen Matrix-server (Tuwunel 2.1.1) i appen
+First release.
+- Public channels for everyone in the house, and private, encrypted channels, also with other houses
+- Connect to other houses with a one-time code
+- Its own Matrix server (Tuwunel 2.1.1) inside the app
