@@ -3,7 +3,7 @@ use base64::{Engine, engine::general_purpose::URL_SAFE_NO_PAD};
 use serde::{Deserialize, Serialize};
 use sha2::{Digest, Sha256};
 use std::{
-    collections::BTreeMap,
+    collections::{BTreeMap, BTreeSet},
     fs,
     io::Write,
     net::{IpAddr, Ipv4Addr, SocketAddr},
@@ -123,7 +123,20 @@ pub struct State {
     /// Home Assistant user id -> Matrix user.
     pub users: BTreeMap<String, User>,
     pub links: BTreeMap<String, Link>,
+    /// Houses in our channels that a connected house vouches for.
+    #[serde(default)]
+    pub guests: BTreeMap<String, Guest>,
+    /// Disconnected on purpose. Nobody can vouch for these; only a new code helps.
+    #[serde(default)]
+    pub blocked: BTreeSet<String>,
     pub code: Option<Code>,
+}
+
+impl State {
+    /// May this server send us Matrix traffic?
+    pub fn lets_in(&self, server: &str) -> bool {
+        self.links.contains_key(server) || self.guests.contains_key(server)
+    }
 }
 
 #[derive(Serialize, Deserialize, Clone)]
@@ -140,6 +153,14 @@ pub struct Link {
     pub ours: String,
     /// Checksum of what they show us.
     pub theirs: String,
+}
+
+#[derive(Serialize, Deserialize, Clone)]
+pub struct Guest {
+    pub name: String,
+    /// The server of the house that vouched for it.
+    pub via: String,
+    pub since: u64,
 }
 
 #[derive(Serialize, Deserialize, Clone)]
@@ -188,10 +209,9 @@ impl Store {
         if state.server.as_deref() == Some(server) {
             return self.config.name.clone();
         }
-        state.links.get(server).map_or_else(
-            || server.trim_end_matches(":443").to_string(),
-            |l| l.name.clone(),
-        )
+        let link = state.links.get(server).map(|l| &l.name);
+        let name = link.or_else(|| state.guests.get(server).map(|g| &g.name));
+        name.map_or_else(|| server.trim_end_matches(":443").into(), String::clone)
     }
 
     /// Our own server name. Only called when the chat is started.

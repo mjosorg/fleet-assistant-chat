@@ -3,7 +3,7 @@
 //! The integration in Home Assistant passes on exactly these paths. Matrix traffic is signed by
 //! the sender's server; the few calls of our own carry a secret made when connecting.
 use crate::{
-    App, Fail, homeserver,
+    App, Fail, guests, homeserver,
     store::{self, Code, Link},
 };
 use axum::{
@@ -25,6 +25,7 @@ use std::{
 const CODE: &str = "FAC-KODE1:";
 const ACCESS: &str = "x-fac-access";
 const CODE_LIFE: u64 = 24 * 3600;
+const PATIENT: Duration = Duration::from_secs(20);
 const MAX_BODY: usize = 4 * 1024 * 1024;
 
 type Shared = State<Arc<App>>;
@@ -36,6 +37,8 @@ pub struct Net {
     id: String,
     /// Connections we are making right now: server name -> the secret we offered.
     offered: Mutex<BTreeMap<String, String>>,
+    /// Houses that did not answer last time. Told in the log once, not at every try.
+    away: Mutex<BTreeSet<String>>,
 }
 
 #[derive(Serialize, Deserialize)]
@@ -126,6 +129,8 @@ async fn pair(State(app): Shared, Json(ask): Json<Pair>) -> Answer {
             return Err(refused());
         }
         state.code = None;
+        state.guests.remove(&ask.server);
+        state.blocked.remove(&ask.server);
         state.links.insert(
             ask.server,
             Link {
@@ -143,7 +148,7 @@ async fn pair(State(app): Shared, Json(ask): Json<Pair>) -> Answer {
     ))
 }
 
-fn house_name(name: &str) -> String {
+pub fn house_name(name: &str) -> String {
     let name = store::clean(name, 40);
     if name.is_empty() {
         "Uten navn".into()
@@ -182,19 +187,26 @@ fn own_people(app: &App) -> Value {
         .collect()
 }
 
-/// Questions from a connected house. Everyone in a channel must be connected to everyone else, so
-/// the one who invites asks about that first. Or: which public channels were made here?
+/// Questions from a connected house, see `guests`. One path for all, so that the integration can
+/// stay as it is.
 async fn knows(State(app): Shared, headers: HeaderMap, Json(ask): Json<Value>) -> Answer {
-    caller(&app, &headers)?;
-    if ask["channels"] == true {
+    let caller = caller(&app, &headers)?;
+    let answer = if ask["channels"] == true {
         let mut channels = app.people.channels(&app).await;
         channels.retain(|c| c["home"] == false && c["house"].is_null());
-        return Ok(Json(json!({ "channels": channels })));
-    }
-    let server = ask["server"].as_str().unwrap_or_default();
-    Ok(Json(
-        json!({ "knows": app.store.lock().links.contains_key(server) }),
-    ))
+        json!({ "channels": channels })
+    } else if ask["neighbours"] == true {
+        json!({ "neighbours": guests::neighbours(&app, &caller).await })
+    } else if let Some(channel) = ask["join"].as_str() {
+        guests::let_join(&app, &caller, channel).await?
+    } else if ask["meet"].is_object() {
+        guests::meet(&app, &caller, &ask).await?
+    } else {
+        // Asked by houses before 0.3.0.
+        let server = ask["server"].as_str().unwrap_or_default();
+        json!({ "knows": app.store.lock().lets_in(server) })
+    };
+    Ok(Json(answer))
 }
 
 async fn goodbye(State(app): Shared, headers: HeaderMap) -> Answer {
@@ -207,6 +219,9 @@ async fn remove(app: &App, server: &str) -> Result<Option<Link>, Fail> {
     let link = {
         let mut state = app.store.lock();
         let link = state.links.remove(server);
+        if state.guests.remove(server).is_some() || link.is_some() {
+            state.blocked.insert(server.into());
+        }
         app.store.save(&state)?;
         link
     };
@@ -223,7 +238,7 @@ async fn from_connected(State(app): Shared, request: Request) -> Response {
         .get(header::AUTHORIZATION)
         .and_then(|h| h.to_str().ok())
         .and_then(origin)
-        .is_some_and(|server| app.store.lock().links.contains_key(server));
+        .is_some_and(|server| app.store.lock().lets_in(server));
     if !known {
         // Not 403 or 404: too many of those can shut the whole house out at a shared proxy.
         return (
@@ -364,6 +379,8 @@ pub async fn connect(app: &App, text: &str) -> Answer {
     let name = house_name(answer["name"].as_str().unwrap_or_default());
     {
         let mut state = app.store.lock();
+        state.guests.remove(&code.server);
+        state.blocked.remove(&code.server);
         state.links.insert(
             code.server,
             Link {
@@ -391,20 +408,25 @@ pub async fn disconnect(app: &App, server: &str) -> Answer {
     Ok(Json(json!({})))
 }
 
-/// Asks all connected houses at once: server, name and answer from those that answer.
-async fn ask_all(
+/// Asks connected houses at once, all or only some: server, name and answer from those that
+/// answer in time.
+pub async fn ask(
     app: &Arc<App>,
+    only: Option<&guests::Houses>,
     what: &'static str,
     body: Option<Value>,
+    limit: Duration,
 ) -> Vec<(String, String, Value)> {
-    let links = app.store.lock().links.clone();
+    let mut links = app.store.lock().links.clone();
+    links.retain(|server, _| only.is_none_or(|o| o.contains(server)));
     let asked: Vec<_> = links
         .into_iter()
         .map(|(server, link)| {
             let (app, body) = (app.clone(), body.clone());
             tokio::spawn(async move {
                 let own = app.store.server();
-                let answer = app.net.call(&server, what, &own, &link.ours, body).await;
+                let answer = app.net.call(&server, what, &own, &link.ours, body);
+                let answer = tokio::time::timeout(limit, answer).await.ok()?;
                 Some((server, link.name, answer.ok()?))
             })
         })
@@ -423,7 +445,7 @@ pub async fn everyone(app: &Arc<App>) -> Value {
         people.push(json!({ "id": p["id"], "name": p["name"], "house": null }));
     }
     let mut online = Vec::new();
-    for (server, house, answer) in ask_all(app, "people", None).await {
+    for (server, house, answer) in ask(app, None, "people", None, PATIENT).await {
         for p in answer.as_array().into_iter().flatten().take(200) {
             let id = p["id"].as_str().unwrap_or_default();
             // A house can only speak for its own people.
@@ -435,12 +457,6 @@ pub async fn everyone(app: &Arc<App>) -> Value {
         online.push(server);
     }
     json!({ "people": people, "online": online })
-}
-
-fn must_connect(one: &str, other: &str) -> Fail {
-    Fail::bad(format!(
-        "{one} og {other} må koble seg sammen først. Alle husene i en kanal må være koblet til hverandre."
-    ))
 }
 
 impl Net {
@@ -455,6 +471,7 @@ impl Net {
             http,
             id: store::secret(),
             offered: Mutex::default(),
+            away: Mutex::default(),
         })
     }
 
@@ -479,9 +496,16 @@ impl Net {
             .send()
             .await
             .map_err(|e| {
-                eprintln!("WARNING: {shown}: {e}");
+                let mut gone = self.away.lock().unwrap_or_else(|e| e.into_inner());
+                if gone.insert(server.into()) {
+                    eprintln!("WARNING: {shown}: {e}");
+                }
                 away("svarer ikke. Er boksen på nett, og er adressen riktig?")
             })?;
+        self.away
+            .lock()
+            .unwrap_or_else(|e| e.into_inner())
+            .remove(server);
         let status = answer.status();
         let mut text = Vec::new();
         let mut answer = answer;
@@ -517,9 +541,8 @@ impl Net {
     /// Public channels made in the connected houses.
     pub async fn channels(&self, app: &Arc<App>) -> Vec<Value> {
         let mut found = Vec::new();
-        for (server, house, answer) in
-            ask_all(app, "knows", Some(json!({ "channels": true }))).await
-        {
+        let body = Some(json!({ "channels": true }));
+        for (server, house, answer) in ask(app, None, "knows", body, PATIENT).await {
             for c in answer["channels"]
                 .as_array()
                 .into_iter()
@@ -536,52 +559,25 @@ impl Net {
         found
     }
 
-    /// A public channel in another house can be joined when we are connected to everyone in it.
-    pub async fn may_join(&self, app: &App, server: &str, id: &str) -> Result<(), Fail> {
-        let links = app.store.lock().links.clone();
-        let own = app.store.server();
-        let link = links
-            .get(server)
-            .ok_or_else(|| Fail::bad("Dere er ikke koblet til huset"))?;
-        let ask = Some(json!({ "channels": true }));
-        let answer = self.call(server, "knows", &own, &link.ours, ask).await?;
-        let channel = answer["channels"]
-            .as_array()
-            .and_then(|all| all.iter().find(|c| c["id"] == id))
-            .ok_or_else(|| Fail::bad("Kanalen finnes ikke lenger"))?;
-        for house in channel["houses"].as_array().into_iter().flatten() {
-            let other = house["server"].as_str().unwrap_or_default();
-            if other != own && !links.contains_key(other) {
-                let other = house_name(house["name"].as_str().unwrap_or_default());
-                return Err(must_connect(&app.store.config.name, &other));
-            }
-        }
-        Ok(())
+    /// Does the Matrix server of a house answer?
+    pub async fn answers(&self, server: &str) -> bool {
+        let url = format!("https://{server}/_matrix/key/v2/server");
+        let answer = self.http.get(url).timeout(Duration::from_secs(8)).send();
+        answer.await.is_ok_and(|a| a.status().is_success())
     }
 
-    pub async fn all_connected(
+    /// Asks a house we are connected to.
+    pub async fn ask_one(
         &self,
         app: &App,
-        target: &str,
-        others: &BTreeSet<String>,
-    ) -> Result<(), Fail> {
-        let links = app.store.lock().links.clone();
+        server: &str,
+        what: &str,
+        body: Value,
+    ) -> Result<Value, Fail> {
+        let link = app.store.lock().links.get(server).cloned();
+        let link = link.ok_or_else(|| Fail::bad("Dere er ikke koblet til huset"))?;
         let own = app.store.server();
-        let name = |s: &str| links.get(s).map_or(s.to_string(), |l| l.name.clone());
-        let Some(link) = links.get(target) else {
-            return Err(Fail::bad(format!(
-                "Dere er ikke koblet til {}",
-                name(target)
-            )));
-        };
-        for other in others {
-            let ask = Some(json!({ "server": other }));
-            let answer = self.call(target, "knows", &own, &link.ours, ask).await?;
-            if answer["knows"] != true {
-                return Err(must_connect(&name(target), &name(other)));
-            }
-        }
-        Ok(())
+        self.call(server, what, &own, &link.ours, Some(body)).await
     }
 }
 

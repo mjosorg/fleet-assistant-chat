@@ -1,6 +1,10 @@
 //! One Matrix client per person in the house. They run here on the box, so the keys stay here and
 //! the browser only shows the result.
-use crate::{App, Fail, homeserver, store};
+use crate::{
+    App, Fail,
+    guests::{self, Houses},
+    homeserver, store,
+};
 use axum::http::StatusCode;
 use hmac::{Hmac, KeyInit, Mac};
 use matrix_sdk::{
@@ -129,29 +133,120 @@ impl People {
         Ok(person)
     }
 
-    /// Public channels that someone in the house is in.
-    pub async fn channels(&self, app: &App) -> Vec<Value> {
+    /// All channels someone in the house is in, with the servers and the number of members.
+    pub async fn rooms(&self) -> Vec<(Room, Houses, usize)> {
         let people: Vec<_> = self.0.lock().await.values().cloned().collect();
-        let mut found = BTreeMap::new();
+        let mut seen = BTreeSet::new();
+        let mut found = Vec::new();
         for room in people.iter().flat_map(|p| p.client.joined_rooms()) {
-            if !is_public(&room) || found.contains_key(room.room_id()) {
+            if !seen.insert(room.room_id().to_owned()) {
                 continue;
             }
-            let Ok(members) = room.members(RoomMemberships::ACTIVE).await else {
-                continue;
-            };
-            let houses: BTreeSet<_> = members.iter().map(|m| m.user_id().server_name()).collect();
-            let houses: Vec<_> = houses
-                .iter()
-                .map(|s| json!({ "server": s, "name": app.store.house(s.as_str()) }))
-                .collect();
-            let channel = json!({
-                "id": room.room_id(), "name": room_name(&room), "home": stays_home(&room),
-                "house": made_by(app, &room), "members": members.len(), "houses": houses,
-            });
-            found.insert(room.room_id().to_owned(), channel);
+            if let Ok(members) = room.members(RoomMemberships::ACTIVE).await {
+                let houses = members
+                    .iter()
+                    .map(|m| m.user_id().server_name().to_string())
+                    .collect();
+                found.push((room, houses, members.len()));
+            }
         }
-        found.into_values().collect()
+        found
+    }
+
+    /// After the server has got the members of a channel anew, which it does not tell.
+    pub async fn reread_members(
+        &self,
+        channels: impl Iterator<Item = &matrix_sdk::ruma::OwnedRoomId>,
+    ) {
+        let people: Vec<_> = self.0.lock().await.values().cloned().collect();
+        for id in channels {
+            let mut built_on = false;
+            for person in &people {
+                let Ok(room) = person.room(id.as_str(), RoomState::Joined) else {
+                    continue;
+                };
+                room.mark_members_missing();
+                if let Err(e) = room.sync_members().await {
+                    eprintln!("WARNING: members: {e}");
+                }
+                // The other houses must build on something we made with the new members, or our
+                // server still goes by the old ones. A join by someone who is in shows nowhere.
+                if !built_on {
+                    let content = json!({ "membership": "join", "displayname": *person.name.lock().await,
+                                          "io.fleet_assistant.renewed": store::now() });
+                    let sent =
+                        room.send_state_event_raw("m.room.member", person.id.as_str(), content);
+                    match sent.await {
+                        Ok(_) => built_on = true,
+                        Err(e) => eprintln!("WARNING: renew: {e}"),
+                    }
+                }
+            }
+        }
+        self.changed().await;
+    }
+
+    /// The servers in one channel, if someone in the house is in it.
+    pub async fn houses(&self, id: &str) -> Option<Houses> {
+        let mut rooms = self.rooms().await.into_iter();
+        rooms.find(|r| r.0.room_id() == id).map(|r| r.1)
+    }
+
+    /// The same from our server. A client can be a little behind it, also with what it did itself.
+    pub async fn houses_now(&self, id: &str) -> Option<Houses> {
+        use matrix_sdk::ruma::api::client::membership::get_member_events::v3::Request;
+        let people: Vec<_> = self.0.lock().await.values().cloned().collect();
+        let mut rooms = people
+            .iter()
+            .filter_map(|p| p.room(id, RoomState::Joined).ok());
+        let room = rooms.next()?;
+        let answer = room.client().send(Request::new(room.room_id().to_owned()));
+        let mut houses = Houses::new();
+        for event in answer.await.ok()?.chunk {
+            let event = event.deserialize_as_unchecked::<Value>().ok()?;
+            let who = event["state_key"]
+                .as_str()
+                .and_then(|s| UserId::parse(s).ok());
+            let active = matches!(
+                event["content"]["membership"].as_str(),
+                Some("join" | "invite")
+            );
+            if let Some(who) = who.filter(|_| active) {
+                houses.insert(who.server_name().to_string());
+            }
+        }
+        Some(houses)
+    }
+
+    /// The servers in all channels. None when not everyone is logged in yet.
+    pub async fn all_houses(&self, app: &App) -> Option<Houses> {
+        let users = app.store.lock().users.len();
+        if self.0.lock().await.len() < users {
+            return None;
+        }
+        Some(self.rooms().await.into_iter().flat_map(|r| r.1).collect())
+    }
+
+    /// Is it a public channel that was made here and is for the connected houses too?
+    pub async fn open_here(&self, app: &App, id: &str) -> bool {
+        let open = |r: &Room| is_public(r) && !stays_home(r) && made_by(app, r).is_none();
+        let rooms = self.rooms().await;
+        rooms.iter().any(|r| r.0.room_id() == id && open(&r.0))
+    }
+
+    /// Public channels that someone in the house is in.
+    pub async fn channels(&self, app: &App) -> Vec<Value> {
+        let rooms = self.rooms().await.into_iter().filter(|r| is_public(&r.0));
+        rooms
+            .map(|(room, houses, members)| {
+                let houses: Vec<_> = houses
+                    .iter()
+                    .map(|s| json!({ "server": s, "name": app.store.house(s) }))
+                    .collect();
+                json!({ "id": room.room_id(), "name": room_name(&room), "home": stays_home(&room),
+                        "house": made_by(app, &room), "members": members, "houses": houses })
+            })
+            .collect()
     }
 
     pub async fn changed(&self) {
@@ -410,12 +505,19 @@ impl Person {
 
     /// `from` is the connected house a public channel was found in. Empty when it is here already,
     /// or for an invitation.
-    pub async fn join(&self, app: &App, id: &str, from: &str) -> Answer {
+    pub async fn join(&self, app: &Arc<App>, id: &str, from: &str) -> Answer {
         let id = RoomId::parse(id).map_err(|_| Fail::bad("Ukjent kanal"))?;
         let mut via: Vec<OwnedServerName> = Vec::new();
         if !from.is_empty() {
-            app.net.may_join(app, from, id.as_str()).await?;
+            guests::before_join(app, from, id.as_str(), false).await?;
             via.push(from.try_into().map_err(|_| Fail::bad("Ukjent hus"))?);
+        } else if let Ok(room) = self.room(id.as_str(), RoomState::Invited) {
+            let invite = room.invite_details().await.map_err(matrix("invitasjon"))?;
+            let from = invite.inviter_id.server_name().as_str();
+            let connected = app.store.lock().links.contains_key(from);
+            if connected {
+                guests::before_join(app, from, id.as_str(), true).await?;
+            }
         }
         let joined = self.client.join_room_by_id_or_alias((&*id).into(), &via);
         joined.await.map_err(|e| {
@@ -473,7 +575,7 @@ impl Person {
         Ok(json!({}))
     }
 
-    pub async fn invite(&self, app: &App, id: &str, user: &str) -> Answer {
+    pub async fn invite(&self, app: &Arc<App>, id: &str, user: &str) -> Answer {
         let user = UserId::parse(user).map_err(|_| Fail::bad("Ukjent person"))?;
         let room = self.room(id, RoomState::Joined)?;
         let own = app.store.server();
@@ -484,16 +586,7 @@ impl Person {
                     "Denne kanalen er bare for dette huset. Lag en ny for å ha med andre hus.",
                 ));
             }
-            let members = room
-                .members(RoomMemberships::ACTIVE)
-                .await
-                .map_err(matrix("medlemmer"))?;
-            let others: BTreeSet<String> = members
-                .iter()
-                .map(|m| m.user_id().server_name().to_string())
-                .filter(|s| *s != own && s != target)
-                .collect();
-            app.net.all_connected(app, target, &others).await?;
+            guests::before_invite(app, target, id).await?;
         }
         room.invite_user_by_id(&user).await.map_err(|e| {
             eprintln!("WARNING: invite: {e}");

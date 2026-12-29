@@ -1,6 +1,7 @@
 //! Runs the Matrix server (Tuwunel) as a child process. It only listens inside the app.
 use crate::{App, store::Store};
-use std::{process::Stdio, sync::Arc, time::Duration};
+use matrix_sdk::ruma::{OwnedRoomId, OwnedServerName};
+use std::{collections::BTreeMap, process::Stdio, sync::Arc, time::Duration};
 use tokio::{process::Command, sync::watch};
 
 #[derive(Default)]
@@ -37,11 +38,12 @@ fn quote(text: &str) -> String {
     serde_json::to_string(text).expect("text")
 }
 
-/// Only connected servers get through. An empty list would mean everyone, so there is always at
+/// Only connected servers and their guests get through. An empty list would mean everyone, so there is always at
 /// least a pattern that fits nobody.
 fn allowed(store: &Store) -> String {
     let mut patterns = vec![quote("^$")];
-    for server in store.lock().links.keys() {
+    let state = store.lock();
+    for server in state.links.keys().chain(state.guests.keys()) {
         let (host, port) = server.split_once(':').unwrap_or((server, "443"));
         // The server compares the name both with and without the port.
         patterns.push(quote(&format!("^{}(:{port})?$", host.replace('.', "\\."))));
@@ -49,12 +51,13 @@ fn allowed(store: &Store) -> String {
     patterns.join(", ")
 }
 
-fn write_config(store: &Store) -> std::io::Result<()> {
+fn write_config(store: &Store, commands: &[String]) -> std::io::Result<()> {
     let c = &store.config;
     // One line each: a lock lasts until the end of its statement, and `format!` is one statement.
     let server = store.server();
     let login_key = store.lock().login_key.clone();
     let allowed = allowed(store);
+    let commands: Vec<String> = commands.iter().map(|c| quote(c)).collect();
     let text = format!(
         r#"# Written by the app at every start and when a connection changes.
 [global]
@@ -66,6 +69,8 @@ port = {port}
 [global.registration]
 enable = false
 grant_admin_to_first_user = false
+[global.admin]
+signal_execute = [{commands}]
 [global.authentication.login]
 with_password = false
 [global.jwt]
@@ -96,7 +101,8 @@ save_unredacted_events = false
 cache_capacity_mb = 32
 write_buffer_capacity_mb = 16
 [global.logging]
-filter = "error"
+# Off: the check that finds our 127.0.0.1 odd in a container. It is meant to be closed.
+filter = "error,tuwunel_core::config::check=off"
 colors = false
 journald = false
 "#,
@@ -104,23 +110,44 @@ journald = false
         database = quote(&c.dir.join("matrix").to_string_lossy()),
         port = c.matrix_port,
         key = quote(&login_key),
+        commands = commands.join(", "),
     );
     crate::store::write(&c.dir.join("tuwunel.toml"), text.as_bytes())
 }
 
 /// Lets a new connection in, or an old one out, without a restart.
 pub fn reload(app: &App) {
-    if let Err(e) = write_config(&app.store) {
+    if let Err(e) = write_config(&app.store, &[]) {
         eprintln!("ERROR: tuwunel.toml: {e}");
         return;
     }
     app.homeserver.signal(libc::SIGUSR1);
 }
 
+/// Gets the members of channels anew from another house in them. The events are signed by the
+/// houses they come from, and the server checks that.
+pub async fn refetch(app: &App, channels: &BTreeMap<OwnedRoomId, OwnedServerName>) {
+    let commands: Vec<String> = channels
+        .iter()
+        .map(|(id, from)| format!("debug force-set-room-state-from-server {id} {from}"))
+        .collect();
+    if let Err(e) = write_config(&app.store, &commands) {
+        eprintln!("ERROR: tuwunel.toml: {e}");
+        return;
+    }
+    // First the signal to read the commands, then the one to run them.
+    app.homeserver.signal(libc::SIGUSR1);
+    tokio::time::sleep(Duration::from_secs(1)).await;
+    app.homeserver.signal(libc::SIGUSR2);
+    tokio::time::sleep(Duration::from_secs(2)).await;
+    reload(app);
+    app.people.reread_members(channels.keys()).await;
+}
+
 pub async fn start(app: &Arc<App>) -> Result<(), String> {
     let c = &app.store.config;
     std::fs::create_dir_all(c.dir.join("matrix")).map_err(|e| e.to_string())?;
-    write_config(&app.store).map_err(|e| format!("tuwunel.toml: {e}"))?;
+    write_config(&app.store, &[]).map_err(|e| format!("tuwunel.toml: {e}"))?;
     let mut child = Command::new(&c.tuwunel)
         .arg("-c")
         .arg(c.dir.join("tuwunel.toml"))

@@ -340,7 +340,14 @@ function drawHouses(online) {
         button("Koble fra", () => confirmed(`Koble fra ${l.name}? Kanaler dere har sammen, slutter å virke mellom husene.`, "Koble fra", () => busy(null, async () => {
           await api("DELETE", "links/" + encodeURIComponent(l.server)); await refresh(); drawHouses();
         })), "danger")))
-        : [el("p", { className: "dim", textContent: "Ingen ennå." })])),
+        : [el("p", { className: "dim", textContent: "Ingen ennå." })]),
+      ...(state.guests.length ? [el("h3", { textContent: "Med i felles kanaler", style: "margin-top:16px" }),
+        el("p", { className: "dim", textContent: "Et hus du er koblet til, har gått god for disse. De ser bare kanalene dere har sammen." }),
+        ...state.guests.map((g) => el("div", { className: "link" },
+          el("div", {}, el("strong", { textContent: g.name }), el("div", { className: "dim", textContent: g.address + (g.via ? " · gjennom " + g.via : "") })),
+          button("Koble fra", () => confirmed(`Koble fra ${g.name}? Meldinger mellom dere kommer ikke lenger fram, heller ikke i felles kanaler.`, "Koble fra", () => busy(null, async () => {
+            await api("DELETE", "links/" + encodeURIComponent(g.server)); await refresh(); drawHouses();
+          })), "danger")))] : [])),
     el("section", { className: "box" }, el("h3", { textContent: "Legg til et hus" }),
       el("p", { textContent: "Én av dere lager en kode, og den andre limer den inn. Det holder å gjøre det én gang." }),
       button("Lag koblingskode", (e) => busy(e.target, async () => {
@@ -355,7 +362,7 @@ function drawHouses(online) {
         const made = await api("POST", "links", { text: input.value }); await refresh(); drawHouses(); tell(`Koblet til ${made.name}. Offentlige kanaler finner dere under «Finn kanaler», og til private kan dere invitere hverandre.`);
       }))),
     el("section", { className: "box" }, el("h3", { textContent: "Greit å vite" }),
-      el("p", { textContent: "Alle husene i en kanal må være koblet til hverandre. Hus du er koblet til, ser navnene på dem som bruker chatten her, og kan bli med i de offentlige kanalene." }),
+      el("p", { textContent: "Det holder å være koblet til ett av husene i en kanal. Da slipper også de andre husene i den kanalen inn, og dere får meldingene deres. Hus du er koblet til, ser navnene på dem som bruker chatten her, og kan bli med i de offentlige kanalene." }),
       el("p", { textContent: "Alle i huset som har appen i menyen, kan koble til og fra." }),
       el("p", { textContent: "Meldingene er ikke med i Home Assistant-backupen. Ryker boksen, eller avinstalleres appen, er de borte." })));
 }

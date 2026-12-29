@@ -1,5 +1,13 @@
 # Changelog
 
+## 0.3.0
+- Et nytt hus trenger bare å koble seg til ett av husene i en kanal. Det huset går god for det nye hos de andre
+- Hus som er med på den måten, står under **Andre hus** med hvem som gikk god for dem, og kan kobles fra. De ser
+  bare kanalene dere har sammen
+- Et hus dere har koblet fra selv, slipper ikke inn igjen uten en ny kode
+- Alle husene i kanalen må ha 0.3.0 før et nytt hus kan bli med på denne måten. Integrasjonen er uendret
+- Fjernet en ufarlig feilmelding om 127.0.0.1 i loggen
+
 ## 0.2.0
 - Offentlige kanaler gjelder nå på tvers: alle i huset, og i husene dere er koblet til, kan finne dem og bli med
   uten invitasjon. Begge husene må ha 0.2.0

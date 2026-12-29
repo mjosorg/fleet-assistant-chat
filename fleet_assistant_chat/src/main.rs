@@ -1,6 +1,7 @@
 //! Fleet Assistant Chat: channels in your own house and with other houses, on the Matrix standard.
 #![recursion_limit = "256"]
 mod chat;
+mod guests;
 mod homeserver;
 mod peers;
 mod store;
@@ -79,11 +80,14 @@ async fn main() {
     listen(ui_addr, ui::router(app.clone())).await;
     listen(peer_addr, peers::router(app.clone())).await;
     if app.store.lock().server.is_some() {
+        // First, so that nothing from a house that came while we were away is turned down.
+        guests::catch_up(&app, std::time::Duration::from_secs(4)).await;
         homeserver::start(&app).await.unwrap_or_else(|e| stop(e));
         // Everyone is connected all the time, so that messages and keys arrive while the page is
         // closed too.
         tokio::spawn(chat::connect_all(app.clone()));
     }
+    tokio::spawn(guests::look_after(app.clone()));
     let mut term = signal(SignalKind::terminate()).expect("signals");
     let mut int = signal(SignalKind::interrupt()).expect("signals");
     tokio::select! {

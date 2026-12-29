@@ -152,6 +152,14 @@ async fn state(State(app): Shared, Extension(user): Who) -> Answer {
         .iter()
         .map(|(server, l)| json!({ "server": server, "address": show(server), "name": l.name }))
         .collect();
+    all["guests"] = state
+        .guests
+        .iter()
+        .map(|(server, g)| {
+            let via = state.links.get(&g.via).map(|l| &l.name);
+            json!({ "server": server, "address": show(server), "name": g.name, "via": via })
+        })
+        .collect();
     Ok(Json(all))
 }
 

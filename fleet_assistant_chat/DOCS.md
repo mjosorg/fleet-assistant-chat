@@ -30,12 +30,18 @@ Offentlige kanaler laget før 0.2.0 er merket «Bare dette huset». De forlater 
 
 ## Koble til et annet hus
 Velg **Andre hus → Lag koblingskode** og send koden til den andre, som limer den inn hos seg. Koden virker én
-gang, i 24 timer. Gjenta for hvert hus.
+gang, i 24 timer.
+
+**Det holder å være koblet til ett av husene i en kanal.** Når noen hos deg blir med i kanalen, går det huset god
+for dere hos de andre, og alle husene sender direkte til hverandre. De andre står da under **Andre hus** med hvem
+som gikk god for dem. De ser bare kanalene dere har sammen, ikke hvem andre som bruker chatten eller hvilke andre
+kanaler dere har. Du kan koble dem fra når som helst.
 
 - Begge husene må ha integrasjonen og kunne nås utenfra.
-- **Alle husene i en kanal må være koblet til hverandre.** Appen sier fra når noen mangler.
 - Folk kan inviteres når de har åpnet appen én gang.
 - Er et hus uten nett, kommer meldingene fram når det er tilbake. Det kan ta noen minutter.
+- Blir et nytt hus med mens et annet er uten nett, finner de to hverandre et par minutter etter at det andre er
+  tilbake. Det som skrives i de minuttene, kan mangle hos det nye huset.
 
 ## Dette bør du vite
 - **Ingenting er med i Home Assistant-backupen.** Ryker boksen, eller avinstalleres appen, er meldinger, nøkler
@@ -44,6 +50,7 @@ gang, i 24 timer. Gjenta for hvert hus.
 - **Kanalnavn, hvem som er med og når det skrives, er ikke kryptert** mellom husene. Går Home Assistant-adressen
   din gjennom en mellomtjener, kan den som driver den, se dette, men ikke meldingene.
 - Hus du er koblet til, ser navnene på dem som bruker chatten hos deg, og kan bli med i de offentlige kanalene.
+- Et hus du er koblet til, kan slippe nye hus inn i kanaler dere har sammen. Alle i kanalen ser hvem som blir med.
 - **Alle som har appen i menyen**, kan koble til og fra andre hus.
 - Det du har sendt til et annet hus, ligger der også etter at dere har koblet fra.
 - Appen har ingen varsler på telefonen ennå. Du må åpne den for å se nye meldinger.
