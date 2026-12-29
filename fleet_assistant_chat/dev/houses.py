@@ -290,6 +290,18 @@ async def check(s: aiohttp.ClientSession, a: House, b: House, c: House, d: House
     back = await kari.sees(private, "Thanks!")
     done(f"Private channel between two houses: {first:.1f} s first message, {back:.1f} s answer")
 
+    # Anyone in a public channel can invite. In those from before 0.4.1, after a restart where it was made.
+    shared = (await kari("POST", "rooms", {"name": "Shared", "public": True}))["id"]
+    await per("POST", f"rooms/{quote(shared)}/join", {"text": ""})
+    await per("POST", f"rooms/{quote(shared)}/invite", {"text": ola_id})
+    assert await ola.invited("Shared") == shared
+    closed = await raw_channel(s, a, {"name": "Closed", "preset": "public_chat", "initial_state": [
+        {"type": "m.room.encryption", "state_key": "", "content": {"algorithm": "m.megolm.v1.aes-sha2"}}]})
+    await per("POST", f"rooms/{quote(closed)}/join", {"text": ""})
+    no = await per("POST", f"rooms/{quote(closed)}/invite", {"text": ola_id}, status=400)
+    assert "Only the one who made" in no["error"], no
+    done("Anyone in a public channel can invite, also to another house")
+
     # What the Matrix servers themselves hold, and so what passes through a proxy.
     for house, user, port, room in ((h, u, h.port + 12, r) for h, u in ((a, "kari"), (b, "ola")) for r in (private, public)):
         token = json.loads((house.data / f"people/{user}/session.json").read_text())["access_token"]
@@ -303,7 +315,7 @@ async def check(s: aiohttp.ClientSession, a: House, b: House, c: House, d: House
     # Eva is only connected to Kari's house, which vouches for the two others to each other.
     await connect(eva, kari)
     await ola("POST", "rooms", {"name": "Only in Forest", "public": True})
-    assert [r["id"] for r in await eva("GET", "public")] == [public]
+    assert {r["id"] for r in await eva("GET", "public")} == {public, shared, closed}
     await eva("POST", f"rooms/{quote(private)}/join", {"text": a.server}, status=502)
     await eva("POST", f"rooms/{quote(public)}/join", {"text": a.server})
     assert await guests(eva) == {("Forest", "Fjord")} and await guests(ola) == {("Pier", "Fjord")}
@@ -316,7 +328,7 @@ async def check(s: aiohttp.ClientSession, a: House, b: House, c: House, d: House
     await asyncio.gather(*(p.sees(public, "Hi from Pier") for p in (kari, per, ola)))
     # A guest is in the common channel, and that is all.
     assert "Ola" not in {p["name"] for p in (await eva("GET", "people"))["people"]}
-    assert await eva("GET", "public") == []
+    assert {r["id"] for r in await eva("GET", "public")} == {shared, closed}
     await eva("POST", f"rooms/{quote(public)}/invite", {"text": "@per:" + b.server}, status=400)
     done("Third house joins after one connection, and talks with both. It sees nothing else")
 
@@ -378,7 +390,13 @@ async def check(s: aiohttp.ClientSession, a: House, b: House, c: House, d: House
     assert {secret, "Thanks!"} <= set(await kari.texts(private))
     await kari.say(private, "Back")
     await asyncio.gather(ola.sees(private, "Back", 40), eva.sees(private, "Back", 40), gro.sees(private, "Back", 40))
-    done("Restart: same user, same keys")
+    await per("POST", f"rooms/{quote(closed)}/invite", {"text": ola_id})
+    assert await ola.invited("Closed") == closed
+    done("Restart: same user, same keys. The old public channel is mended")
+    await kari("DELETE", f"rooms/{quote(closed)}")
+    await per("DELETE", f"rooms/{quote(closed)}")
+    await kari("DELETE", f"rooms/{quote(shared)}")
+    await per("DELETE", f"rooms/{quote(shared)}")
 
     await ola("DELETE", f"links/{quote(a.server)}")
     assert [l["name"] for l in (await kari("GET", "state"))["links"]] == ["Pier"]
@@ -442,13 +460,17 @@ async def guests(p: Person) -> set:
     return {(g["name"], g["via"]) for g in (await p("GET", "state"))["guests"]}
 
 
-async def old_channel(s: aiohttp.ClientSession, house: House) -> str:
-    """A public channel from before 0.2.0: only for this house, and not encrypted."""
+async def raw_channel(s: aiohttp.ClientSession, house: House, body: dict) -> str:
+    """A channel as another version would have made it."""
     token = json.loads((house.data / "people/kari/session.json").read_text())["access_token"]
-    body = {"name": "Old", "preset": "public_chat", "creation_content": {"m.federate": False}}
     url = f"http://127.0.0.1:{house.port + 12}/_matrix/client/v3/createRoom"
     async with s.post(url, json=body, headers={"Authorization": f"Bearer {token}"}) as r:
-        room = (await r.json())["room_id"]
+        return (await r.json())["room_id"]
+
+
+async def old_channel(s: aiohttp.ClientSession, house: House) -> str:
+    """A public channel from before 0.2.0: only for this house, and not encrypted."""
+    room = await raw_channel(s, house, {"name": "Old", "preset": "public_chat", "creation_content": {"m.federate": False}})
     kari = Person(s, house, "kari")
     for _ in range(100):
         if any(r["id"] == room and r["public"] and r["home"] for r in (await kari("GET", "state"))["rooms"]):

@@ -1,5 +1,10 @@
 # Changelog
 
+## 0.4.1
+- Everyone in a public channel can now invite others to it. Until now only the one who made it could, and others got
+  a misleading message about the box being offline. Existing channels are mended when the house where they were made
+  has updated
+
 ## 0.4.0
 - The app, its documentation and its messages are now in English. The page is shown in Norwegian when Home
   Assistant or the browser is set to Norwegian

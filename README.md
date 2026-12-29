@@ -3,7 +3,7 @@
 A Home Assistant app: **chat at home, and encrypted with other houses you choose to connect to.** No central
 service, no account and no open ports. Built on the open standard [Matrix](https://matrix.org).
 
-Status: 0.4.0, MVP. Tested with four houses on one PC, each with a real Home Assistant Core. Now being tried on
+Status: 0.4.1, MVP. Tested with four houses on one PC, each with a real Home Assistant Core. Now being tried on
 real installations. The page is in English and Norwegian.
 
 The user guide is in [DOCS.md](fleet_assistant_chat/DOCS.md).

@@ -12,7 +12,7 @@ use matrix_sdk::{
     authentication::matrix::MatrixSession,
     config::{RequestConfig, SyncSettings},
     deserialized_responses::TimelineEventKind,
-    room::MessagesOptions,
+    room::{MessagesOptions, power_levels::RoomPowerLevelChanges},
     ruma::{
         EventId, OwnedServerName, OwnedUserId, RoomId, UserId,
         api::client::{
@@ -25,6 +25,8 @@ use matrix_sdk::{
             receipt::ReceiptThread,
             room::{encryption::RoomEncryptionEventContent, message::RoomMessageEventContent},
         },
+        int,
+        serde::Raw,
         uint,
     },
 };
@@ -331,6 +333,7 @@ async fn connect(app: &App, user: &store::User) -> Result<Arc<Person>, String> {
     });
     let own = person.clone();
     tokio::spawn(async move {
+        own.let_all_invite().await;
         let settings = SyncSettings::new().timeout(Duration::from_secs(30));
         loop {
             let own = &own;
@@ -389,6 +392,26 @@ fn room_name(room: &Room) -> String {
 impl Person {
     fn touch(&self) {
         self.changed.send_modify(|n| *n += 1);
+    }
+
+    /// Mends public channels this person made before 0.4.1, where nobody else could invite.
+    async fn let_all_invite(&self) {
+        for room in self.client.joined_rooms() {
+            let ours = room.creators().is_some_and(|c| c.contains(&self.id));
+            if !ours || !is_public(&room) {
+                continue;
+            }
+            let closed = room.power_levels().await.is_ok_and(|p| p.invite > int!(0));
+            if closed {
+                let changes = RoomPowerLevelChanges {
+                    invite: Some(0),
+                    ..RoomPowerLevelChanges::new()
+                };
+                if let Err(e) = room.apply_power_level_changes(changes).await {
+                    eprintln!("WARNING: who may invite: {e}");
+                }
+            }
+        }
     }
 
     async fn rename(&self, app: &App, ha_id: &str, name: &str) {
@@ -469,9 +492,14 @@ impl Person {
             return Err(Fail::bad("Give the channel a name"));
         }
         let encrypted = RoomEncryptionEventContent::with_recommended_defaults();
+        // In a public channel only the one who made it could otherwise invite.
+        let anyone_invites = Raw::new(&json!({ "invite": 0 }))
+            .map_err(|e| Fail::inside("new channel", e))?
+            .cast_unchecked();
         let request = assign!(CreateRoom::new(), {
             name: Some(name),
             preset: Some(if public { RoomPreset::PublicChat } else { RoomPreset::PrivateChat }),
+            power_level_content_override: Some(anyone_invites),
             initial_state: vec![InitialStateEvent::with_empty_state_key(encrypted).to_raw_any()],
         });
         let room = self
@@ -574,6 +602,15 @@ impl Person {
     pub async fn invite(&self, app: &Arc<App>, id: &str, user: &str) -> Answer {
         let user = UserId::parse(user).map_err(|_| Fail::bad("Unknown person"))?;
         let room = self.room(id, RoomState::Joined)?;
+        let levels = room
+            .power_levels()
+            .await
+            .map_err(|e| Fail::inside("invitation", e))?;
+        if !levels.user_can_invite(&self.id) {
+            return Err(Fail::bad(
+                "Only the one who made this channel can invite to it, until their house has updated the app",
+            ));
+        }
         let own = app.store.server();
         let target = user.server_name().as_str();
         if target != own {

@@ -1,5 +1,5 @@
 name: Fleet Assistant Chat
-version: "0.4.0"
+version: "0.4.1"
 slug: fleet_assistant_chat
 description: Chat at home, and encrypted with other houses you connect to.
 url: https://github.com/mjosorg/fleet-assistant-chat
